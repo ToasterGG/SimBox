@@ -75,7 +75,7 @@ const RK=["w","s","f","g"],RN=["Wood","Stone","Food","Gold"];
    ============================================================ */
 const AGES=["Medieval","Renaissance","Industrial","Modern"];
 const ROMAN=["I","II","III","IV"];
-const AGE_RP=[50,180,400]; // cumulative research to leave age 0/1/2
+const AGE_RP=[30,110,240]; // cumulative research to leave age 0/1/2 (tuned: realms ascend fast)
 const NEWB=[
 // ---- Age I · Medieval deepens ----
 [0,"mill","Mill",[25,15,0,0],20,4,"farm","windmill",{f:2}],
@@ -170,7 +170,7 @@ const NEWB=[
 [2,"ironfort","Iron Fort",[40,50,0,20],40,5,"military","fort",{def:3}],
 [2,"gunfactory","Gun Factory",[40,30,0,35],36,4,"military","factory",{war:2,g:1}],
 [2,"powderworks","Powder Works",[35,25,0,25],32,4,"military","smokestack",{war:2}],
-[2,"navaldock","Naval Dock",[40,40,0,25],40,6,"military","rail",{def:1,trade:1}],
+[2,"navaldock","Naval Dock",[40,40,0,25],40,6,"military","rail",{def:1,trade:1,spawn:"warship"}],
 [2,"armorworks","Armor Works",[40,35,0,30],36,4,"military","factory",{war:2}],
 [2,"bunker","Bunker",[30,45,0,15],36,4,"military","fort",{def:2}],
 [2,"guntower","Gun Tower",[25,40,0,15],32,5,"military","tower",{def:2,war:1}],
@@ -274,7 +274,7 @@ function nameCity(o,capital){if(o.k!="hall")return o;if(!o.city)o.city=genCityNa
 const LEAD=["King","Queen","Warlord","Archon","High Speaker"];
 
 /* ---------- state ---------- */
-let tl,ob,claim,B,H,A,FN,R,civs,gt,nid,wx,wt,auto,spd,tc,fp,fu,fd,lastDay,sel=null,pend=null,tool="Age I",cat="Age I",bolt=null,fl=0,mute=0,Lg=[],PRI=0,civSel=0,mmDirty=true,ev=null,V=[];
+let tl,ob,claim,B,H,A,FN,R,civs,gt,nid,wx,wt,auto,spd,tc,fp,fu,fd,lastDay,sel=null,pend=null,tool="Age I",cat="Age I",bolt=null,fl=0,mute=0,Lg=[],PRI=0,civSel=0,mmDirty=true,ev=null,V=[],follow=null,autosave=1;
 const cam={x:0,y:0,z:2};
 const rnd=(a,b)=>a+Math.floor(Math.random()*(b-a+1)),pk=a=>a[rnd(0,a.length-1)],cl=(v,a,b)=>Math.max(a,Math.min(b,v));
 const hour=()=>(gt%DAY)/DAY*24,dayN=()=>Math.floor(gt/DAY),seas=()=>Math.floor(dayN()/5)%4,lite=()=>cl(Math.cos((hour()-13)*Math.PI/12)+.35,0,1);
@@ -383,7 +383,7 @@ function newWorld(civsWanted){
     for(let y=cy_-9;y<=cy_+9;y++)for(let x=cx_-9;x<=cx_+9;x++){if(x<0||y<0||x>=N||y>=N)continue;if(Math.abs(x-cx_)+Math.abs(y-cy_)<=10&&tl[y*N+x]!=1)tl[y*N+x]=0}
     mk("hall",cx_,cy_,1,c,true);mk("house",cx_-3,cy_-2,1,c);mk("house",cx_+3,cy_-2,1,c);mk("farm",cx_-2,cy_+3,1,c);mk("well",cx_+1,cy_+2,1,c);mk("store",cx_+3,cy_+2,1,c);
     for(let r=0;r<14;r++){const a=Math.random()*Math.PI*2,d=rnd(6,26),x=cl(cx_+Math.round(Math.cos(a)*d),2,N-3),y=cl(cy_+Math.round(Math.sin(a)*d),2,N-3);if(tl[y*N+x]==0&&!ob[y*N+x])mk("tree",x,y,1,-1)}
-    for(let i=0;i<8;i++){const g=i%2?"F":"M";const h=spawnH(g,rnd(16,40),cx_+rnd(-4,4),cy_+rnd(-4,4),[],c);h.job="none"}
+    for(let i=0;i<12;i++){const g=i%2?"F":"M";const h=spawnH(g,rnd(16,40),cx_+rnd(-4,4),cy_+rnd(-4,4),[],c);h.job="none"}
     for(let i=0;i<2;i++)spawnH(pk(["M","F"]),rnd(4,11),cx_+rnd(-3,3),cy_+rnd(-3,3),[],c)
     const ld=spawnH("M",rnd(28,42),cx_,cy_,[],c);ld.job="builder";civ.leaderName=ld.name;civ.leaderId=ld.id;
     spawnA("dog",cx_+2,cy_+1);
@@ -414,7 +414,7 @@ function findPath(sx,sy,tx,ty,budget,forVeh){
   const dist=Math.abs(sx-tx)+Math.abs(sy-ty);
   budget=Math.min(9000,Math.max(budget||1400,dist*16));
   sx=cl(sx,0,N-1);sy=cl(sy,0,N-1);tx=cl(tx,0,N-1);ty=cl(ty,0,N-1);
-  const WALK=forVeh?vehWalk:walk, COST=forVeh?vehCost:tileCost;
+  const WALK=forVeh=="sea"?seaWalk:forVeh?vehWalk:walk, COST=forVeh=="sea"?seaCost:forVeh?vehCost:tileCost;
   if(!WALK(sx,sy)){const alt=nearestWalkable(sx,sy,3);if(!alt)return null;sx=alt[0];sy=alt[1]}
   if(sx==tx&&sy==ty)return [];
   sid++;heapN=0;const s0=sy*N+sx,tt=ty*N+tx;seenMark[s0]=sid;gScore[s0]=0;cameFrom[s0]=-1;hPush(0,s0);
@@ -435,6 +435,8 @@ function findPath(sx,sy,tx,ty,budget,forVeh){
   return null}
 function vehWalk(x,y){return x>=0&&y>=0&&x<N&&y<N}
 function vehCost(i,o){if(o&&o.k=="road")return 1;const t=tl[i];if(t==1)return 40;if(t==3)return 9;if(t==4)return 25;return o?10:3}
+function seaWalk(x,y){return x>=0&&y>=0&&x<N&&y<N&&tl[y*N+x]==1}
+function seaCost(i,o){return 1}
 
 /* ---------- chunked terrain renderer (LRU of 16x16-tile 256px chunks) ---------- */
 const CH=16,CHPX=CH*TS,chunks=new Map(),chunkDirtySet=new Set();
@@ -496,15 +498,52 @@ function nspr(k,x,y){ox=x;oy=y;const wn=night?"#ffd75e":"#8cc4e8",m=BMETA[k]||{a
   default:base(2,6,12,9);roof(1,3,14,4);door(7,10,5)}
  if(age>=2&&look!="mine"&&look!="flat"&&look!="crop")P(0,14,16,1,"#0003")}
 function drawVehicle(v,x,y){const cfg=VCFCFG[v.kind],col=(civs[v.civ]&&civs[v.civ].col)||"#888";
- if(v.kind=="fighter"){
+ if(cfg.dom=="air"){
   mc.fillStyle="#0004";mc.beginPath();mc.ellipse(x+8,y+13,6,2,0,0,7);mc.fill();
-  mc.fillStyle="#aab4c0";mc.beginPath();mc.moveTo(x+8,y-6);mc.lineTo(x+13,y+5);mc.lineTo(x+8,y+3);mc.lineTo(x+3,y+5);mc.closePath();mc.fill();
-  mc.fillStyle="#7d8794";mc.fillRect(x+6,y-3,4,6);
-  mc.fillStyle=col;mc.fillRect(x+7,y-6,2,2);
+  if(v.kind=="fighter"){
+   mc.fillStyle="#aab4c0";mc.beginPath();mc.moveTo(x+8,y-6);mc.lineTo(x+13,y+5);mc.lineTo(x+8,y+3);mc.lineTo(x+3,y+5);mc.closePath();mc.fill();
+   mc.fillStyle="#7d8794";mc.fillRect(x+6,y-3,4,6);
+   mc.fillStyle=col;mc.fillRect(x+7,y-6,2,2)}
+  else if(v.kind=="bomber"){
+   mc.fillStyle="#55606e";mc.fillRect(x+6,y-5,4,12);mc.fillRect(x,y-1,16,3);mc.fillRect(x+4,y+6,8,2);
+   mc.fillStyle="#3c4450";mc.fillRect(x,y-1,3,3);mc.fillRect(x+13,y-1,3,3);
+   mc.fillStyle=col;mc.fillRect(x+7,y-5,2,2)}
+  else{ // airliner
+   mc.fillStyle="#e8edf2";mc.fillRect(x+6,y-5,4,12);mc.fillRect(x+1,y-1,14,3);mc.fillRect(x+5,y+6,6,2);
+   mc.fillStyle="#57c4d8";mc.fillRect(x+7,y-4,2,2);
+   mc.fillStyle=col;mc.fillRect(x+6,y+5,4,2)}
+  if(v.hp<cfg.hp*.4){mc.fillStyle="#555a";mc.fillRect(x+5,y-2,3,3)}
   return}
+ if(cfg.dom=="sea"){
+  mc.fillStyle="#1d4f85aa";mc.fillRect(x,y+11,16,3); // wake
+  if(v.kind=="warship"){
+   mc.fillStyle="#6a7480";mc.fillRect(x+1,y+6,14,5);
+   mc.fillStyle="#525a64";mc.fillRect(x+4,y+3,8,3);
+   mc.fillStyle="#333";mc.fillRect(x+11,y+4,5,1);
+   mc.fillStyle=col;mc.fillRect(x+1,y+6,14,1)}
+  else{ // fishing boat
+   mc.fillStyle="#8a5a2a";mc.fillRect(x+2,y+8,12,4);
+   mc.fillStyle="#e9e4d6";mc.fillRect(x+7,y+1,1,7);mc.fillRect(x+8,y+2,5,4);
+   mc.fillStyle=col;mc.fillRect(x+2,y+8,12,1)}
+  if(v.hp<cfg.hp*.4){mc.fillStyle="#555a";mc.fillRect(x+6,y+1,3,3)}
+  return}
+ if(v.kind=="wagon"){ // horse-drawn trade wagon
+  mc.fillStyle="#0005";mc.fillRect(x+2,y+12,12,2);
+  mc.fillStyle="#8a5a2a";mc.fillRect(x+5,y+5,9,6);
+  mc.fillStyle="#c8a05a";mc.fillRect(x+5,y+5,9,2);
+  mc.fillStyle="#333";mc.fillRect(x+6,y+11,2,2);mc.fillRect(x+11,y+11,2,2);
+  mc.fillStyle="#6a4226";mc.fillRect(x+1,y+6,4,4);mc.fillRect(x+1,y+10,1,3);mc.fillRect(x+3,y+10,1,3);
+  mc.fillStyle=col;mc.fillRect(x+5,y+4,9,1);return}
+ if(v.kind=="truck"){ // cargo truck
+  mc.fillStyle="#0005";mc.fillRect(x+1,y+12,14,2);
+  mc.fillStyle="#7a6a4a";mc.fillRect(x+5,y+4,10,7);
+  mc.fillStyle="#4a7ab0";mc.fillRect(x+1,y+6,4,5);
+  mc.fillStyle="#bfe9f7";mc.fillRect(x+2,y+7,2,2);
+  mc.fillStyle="#222";mc.fillRect(x+3,y+11,2,2);mc.fillRect(x+11,y+11,2,2);
+  mc.fillStyle=col;mc.fillRect(x+5,y+4,10,1);return}
  mc.fillStyle="#0005";mc.fillRect(x+1,y+11,14,3);
  mc.fillStyle="#222";mc.fillRect(x,y+9,16,4);           // tracks
- for(let i=0;i<4;i++){mc.fillStyle="#444";mc.fillRect(1+i*4,y+10,2,2)}
+ for(let i=0;i<4;i++){mc.fillStyle="#444";mc.fillRect(x+1+i*4,y+10,2,2)}
  mc.fillStyle=cfg.col;mc.fillRect(x+1,y+5,14,5);        // hull
  mc.fillStyle=col;mc.fillRect(x+1,y+5,14,1);            // civ stripe
  if(v.kind=="tank"){mc.fillStyle="#31381f";mc.fillRect(x+4,y+2,8,4);mc.fillStyle="#222";mc.fillRect(x+11,y+3,5,1)}
@@ -568,7 +607,7 @@ function pickJob(h){const c={};H.forEach(o=>{if(o!=h&&o.age>=12&&o.civ==h.civ)c[
  if(h.civ>=0&&civs[h.civ]&&!civs[h.civ].alive)return"none";
  const civ=h.civ>=0?civs[h.civ]:null;
  if(civ&&atWar(h.civ)&&(c.soldier||0)<3+civ.perso.agr/25+2*countB(h.civ,"barracks"))return"soldier";
- if((c.builder||0)<2)return"builder";
+ if((c.builder||0)<3)return"builder";
  for(const[j,k,s]of JB)if((c[j]||0)<nb(k)*s)return j;
  if((c.woodcutter||0)<1+((civ&&civ.R.w<200)?1:0))return"woodcutter";
  if((c.miner||0)<1+((civ&&civ.R.s<150)?1:0))return"miner";
@@ -678,52 +717,94 @@ function firesTick(dt){for(let i=FN.length-1;i>=0;i--){const f=FN[i];f.t+=dt;f.i
     if(no&&(no.k=="tree"||no.k=="bush")&&Math.random()<.5)FN.push({x:nx,y:ny,int:6,t:0});else if(tl[ni]==3&&Math.random()<.25){tl[ni]=0;startFire(nx,ny)}}}}
  if(FN.length>40)FN.splice(0,FN.length-40)}
 
-/* ---------- war machines: tanks, artillery, fighters ---------- */
-const VCFCFG={tank:{hp:120,rng:2.3,dmg:9,spd:1.35,col:"#3a4030"},artillery:{hp:80,rng:6.5,dmg:16,spd:.95,col:"#4a4030"},fighter:{hp:55,rng:4.2,dmg:12,spd:2.6,col:"#5d6c7e"}};
-function spawnVehicle(kind,civ,x,y){const id=nid++;V.push({id,kind,civ,x:cl(x,1,N-2),y:cl(y,1,N-2),hp:VCFCFG[kind].hp,path:null,cd:0,repath:0,ang:0,veh:true});log("⚙ "+civs[civ].name+" rolls out a "+(kind=="tank"?"battle tank":kind=="artillery"?"artillery gun":"fighter")+"!")}
+/* ---------- vehicles: trade fleets & war machines on land, sea and air ---------- */
+const VCFCFG={
+ tank:{hp:120,rng:2.3,dmg:9,spd:1.35,col:"#3a4030",dom:"ground",mil:1},
+ artillery:{hp:80,rng:6.5,dmg:16,spd:.95,col:"#4a4030",dom:"ground",mil:1},
+ fighter:{hp:55,rng:4.2,dmg:12,spd:2.6,col:"#5d6c7e",dom:"air",mil:1},
+ bomber:{hp:95,rng:3,dmg:26,spd:1.9,col:"#4a5568",dom:"air",mil:1},
+ warship:{hp:160,rng:7,dmg:14,spd:1.5,col:"#6a7480",dom:"sea",mil:1},
+ wagon:{hp:40,rng:0,dmg:0,spd:1.5,col:"#8a5a2a",dom:"ground"},
+ truck:{hp:60,rng:0,dmg:0,spd:2.2,col:"#7a6a4a",dom:"ground"},
+ boat:{hp:40,rng:0,dmg:0,spd:1.6,col:"#b0713a",dom:"sea"},
+ airliner:{hp:70,rng:0,dmg:0,spd:2.8,col:"#dfe6ee",dom:"air"}};
+const VEHN={tank:"battle tank",artillery:"artillery gun",fighter:"fighter",bomber:"bomber",warship:"warship",wagon:"trade wagon",truck:"cargo truck",boat:"fishing boat",airliner:"airliner"};
+function spawnVehicle(kind,civ,x,y,quiet){const id=nid++;V.push({id,kind,civ,x:cl(x,1,N-2),y:cl(y,1,N-2),hp:VCFCFG[kind].hp,path:null,cd:0,repath:0,ang:0,veh:true});if(!quiet)log("⚙ "+civName(civ)+" rolls out a "+VEHN[kind]+"!")}
+function shoreNear(x,y,r){for(let ring=1;ring<=r;ring++){for(let dy=-ring;dy<=ring;dy++)for(let dx=-ring;dx<=ring;dx++){if(Math.max(Math.abs(dx),Math.abs(dy))!==ring)continue;const nx=x+dx,ny=y+dy;if(nx<1||ny<1||nx>=N-1||ny>=N-1)continue;if(tl[ny*N+nx]==1)return[nx,ny]}}return null}
+function randWaterNear(x,y,r){for(let t=0;t<34;t++){const nx=cl(Math.round(x+rnd(-r,r)),1,N-2),ny=cl(Math.round(y+rnd(-r,r)),1,N-2);if(tl[ny*N+nx]==1)return[nx,ny]}return null}
+function moveVeh(v,cfg,dt,tx,ty){ // domain-aware movement: air flies straight, sea sails water, ground drives roads
+ if(cfg.dom=="air"){const dx=tx-v.x,dy=ty-v.y,dd=Math.hypot(dx,dy);if(dd<.05)return;const st=Math.min(dd,cfg.spd*dt);v.x=cl(v.x+dx/dd*st,1,N-2);v.y=cl(v.y+dy/dd*st,1,N-2);v.ang=Math.atan2(dy,dx);return}
+ if(!v.path||!v.path.length){if(v.repath>0){v.repath-=dt;return}
+  const p=findPath(Math.round(v.x),Math.round(v.y),Math.round(tx),Math.round(ty),cfg.mil?3000:2200,cfg.dom=="sea"?"sea":"ground");
+  v.path=p||null;v.repath=p?25+Math.random()*15:90+Math.random()*40;if(!p&&!cfg.mil){v.dest=null;v.destB=null}return}
+ const s=v.path[0],dx=s[0]-v.x,dy=s[1]-v.y,dd=Math.hypot(dx,dy);
+ if(dd<.15){v.path.shift()}else{const st=Math.min(dd,cfg.spd*dt);v.x+=dx/dd*st;v.y+=dy/dd*st;v.ang=Math.atan2(dy,dx)}}
+function civVehTick(v,cfg,dt){ // civilian fleets: haul goods between cities, fish the seas, fly the skies
+ if(v.wait>0){v.wait-=dt;return}
+ if(!v.dest){
+  if(v.kind=="boat"){const w=randWaterNear(v.x,v.y,22)||shoreNear(v.x,v.y,16);if(w)v.dest={x:w[0],y:w[1]};else v.hp=0;return}
+  const me=civs[v.civ];
+  const stops=B.filter(b=>b.p>=1&&(b.k=="hall"||b.k=="market"||b.k=="grandmarket"||b.k=="airport")&&b.id!=v.lastStop&&(b.civ==v.civ||(me&&b.civ>=0&&me.rel[b.civ]>35)));
+  if(!stops.length)return;const s=stops[rnd(0,stops.length-1)];v.dest={x:s.x,y:s.y};v.destB=s.id;v.path=null;return}
+ if(Math.hypot(v.dest.x-v.x,v.dest.y-v.y)<1.3){ // arrived — deliver the goods
+  if(v.kind=="boat"){addCiv(v.civ,"f",7);v.wait=2.5}
+  else{addCiv(v.civ,"g",v.kind=="airliner"?14:v.kind=="truck"?10:6);addCiv(v.civ,"f",4);
+   const db=bid(v.destB);if(db&&db.civ>=0&&db.civ!=v.civ&&civs[v.civ]&&civs[db.civ]){civs[v.civ].rel[db.civ]=cl(civs[v.civ].rel[db.civ]+1,-100,100);civs[db.civ].rel[v.civ]=civs[v.civ].rel[db.civ];civs[v.civ].trades++}
+   v.lastStop=v.destB;v.wait=1.5}
+  v.dest=null;v.destB=null;v.path=null;return}
+ moveVeh(v,cfg,dt,v.dest.x,v.dest.y)}
+function vehTargetSea(v,cfg){const foes=warEnemies(v.civ);if(!foes.length)return null;let best=null,bd=1e18,bs=null;
+ for(const b of B){if(b.p<1||b.civ<0||!foes.includes(b.civ))continue;if(b.k=="road"||b.k=="fence"||b.k=="bridge")continue;
+  let d=Math.hypot(b.x-v.x,b.y-v.y);if(b.k=="hall")d*=.5;if(d>=bd)continue;
+  const sh=shoreNear(b.x,b.y,Math.floor(cfg.rng));if(!sh)continue;bd=d;best=b;bs=sh}
+ v.shoreT=bs;return best}
 function vehTarget(v){const foes=warEnemies(v.civ);if(!foes.length)return null;let best=null,bd=1e18;
  for(const b of B){if(b.p<1||b.civ<0||!foes.includes(b.civ))continue;if(b.k=="road"||b.k=="fence"||b.k=="bridge")continue;
   let d=Math.hypot(b.x-v.x,b.y-v.y);if(b.k=="hall")d*=.45;else if(b.civ>=0&&defPerks(b.civ)>=4)d*=.8;
   if(d<bd){bd=d;best=b}}
  return best}
-function vehNearestEnemyVehicle(v,maxD){const foes=warEnemies(v.civ);let best=null,bd=maxD||30;
- for(const e of V)if(e!==v&&foes.includes(e.civ)&&e.hp>0){const d=Math.hypot(e.x-v.x,e.y-v.y);if(d<bd){bd=d;best=e}}
+function vehNearestEnemyVehicle(v,maxD,canHitAir){const foes=warEnemies(v.civ);let best=null,bd=maxD||30;
+ for(const e of V)if(e!==v&&foes.includes(e.civ)&&e.hp>0){if(!canHitAir&&VCFCFG[e.kind].dom=="air")continue;const d=Math.hypot(e.x-v.x,e.y-v.y);if(d<bd){bd=d;best=e}}
  return best}
 function vehTick(dt){if(!V.length)return;
  for(let i=V.length-1;i>=0;i--){const v=V[i],cfg=VCFCFG[v.kind];
-  if(v.hp<=0){explodeAt(v.x,v.y);log("💥 "+civs[v.civ].name+"’s "+v.kind+" was destroyed!");V.splice(i,1);continue}
+  if(!cfg||!civs[v.civ]||!civs[v.civ].alive){V.splice(i,1);continue}
+  if(v.hp<=0){explodeAt(v.x,v.y);log("💥 "+civName(v.civ)+"’s "+VEHN[v.kind]+" was destroyed!");V.splice(i,1);continue}
   v.cd=Math.max(0,v.cd-dt);
-  // fighters prefer enemy vehicles; everyone else hunts buildings (target sticks until destroyed)
-  const evSeek=v.kind=="fighter"?vehNearestEnemyVehicle(v):null;
-  if(!evSeek){const cur=v.tgt;const keep=cur&&ob[cur.y*N+cur.x]===cur&&cur.p>=1&&cur.civ>=0&&warEnemies(v.civ).includes(cur.civ);if(!keep){v.tgt=vehTarget(v);if(v.tgt!==cur)v.path=null}}
+  if(!cfg.mil){civVehTick(v,cfg,dt);continue}
+  // ---- military: acquire a target (fighters prefer enemy machines; target sticks until destroyed)
+  const foes=warEnemies(v.civ);
+  const evSeek=v.kind=="fighter"?vehNearestEnemyVehicle(v,30,true):null;
+  if(!evSeek){const cur=v.tgt;const keep=cur&&ob[cur.y*N+cur.x]===cur&&cur.p>=1&&cur.civ>=0&&foes.includes(cur.civ);
+   if(!keep){v.tgt=cfg.dom=="sea"?vehTargetSea(v,cfg):vehTarget(v);if(v.tgt!==cur)v.path=null}}
   const tB=evSeek?null:v.tgt;
-  const tx=evSeek?evSeek.x:tB?tB.x:null, ty=evSeek?evSeek.y:tB?tB.y:null;
-  if(v.repath>0){v.repath-=dt}
-  else if(tx==null){// peacetime patrol near home
-   if(!v.path||!v.path.length){if(Math.random()<.02){const hall=civHall(v.civ);if(hall){const a=Math.random()*Math.PI*2,d=rnd(4,14),px=cl(Math.round(hall.x+Math.cos(a)*d),2,N-3),py=cl(Math.round(hall.y+Math.sin(a)*d),2,N-3);const p=findPath(Math.round(v.x),Math.round(v.y),px,py,1200,true);if(p)v.path=p}}}
-  }else if(!v.path||!v.path.length){const p=findPath(Math.round(v.x),Math.round(v.y),Math.round(tx),Math.round(ty),3000,true);v.path=p||null;v.repath=p?45+Math.random()*20:150+Math.random()*60}
-  // move along the path
-  if(v.path&&v.path.length){const s=v.path[0];const dx=s[0]-v.x,dy=s[1]-v.y,dd=Math.hypot(dx,dy);
-   if(dd<.15){v.path.shift()}else{const st=Math.min(dd,cfg.spd*dt);v.x+=dx/dd*st;v.y+=dy/dd*st;v.ang=Math.atan2(dy,dx)}}
-  // fire — enemy armor in range takes the shot, otherwise buildings do
-  const dist=tx==null?1e9:Math.hypot(tx-v.x,ty-v.y);
-  const evFire=evSeek||vehNearestEnemyVehicle(v,cfg.rng+0.4);
+  // ---- move toward the fight, or patrol in peacetime
+  if(evSeek){if(Math.hypot(evSeek.x-v.x,evSeek.y-v.y)>cfg.rng*.8)moveVeh(v,cfg,dt,evSeek.x,evSeek.y)}
+  else if(tB){const dT=Math.hypot(tB.x-v.x,tB.y-v.y);
+   if(dT>cfg.rng*.9){if(cfg.dom=="sea"){if(v.shoreT)moveVeh(v,cfg,dt,v.shoreT[0],v.shoreT[1])}else moveVeh(v,cfg,dt,tB.x,tB.y)}}
+  else{
+   if(cfg.dom=="air"){if(!v.pat||Math.hypot(v.pat.x-v.x,v.pat.y-v.y)<1.2){const hall=civHall(v.civ),bx=hall?hall.x:v.x,by=hall?hall.y:v.y;v.pat={x:cl(bx+rnd(-14,14),2,N-3),y:cl(by+rnd(-14,14),2,N-3)}}moveVeh(v,cfg,dt,v.pat.x,v.pat.y)}
+   else if(cfg.dom=="sea"){if(!v.pat||Math.hypot(v.pat.x-v.x,v.pat.y-v.y)<1.2){const w=randWaterNear(v.x,v.y,14);if(w)v.pat={x:w[0],y:w[1]}}if(v.pat)moveVeh(v,cfg,dt,v.pat.x,v.pat.y)}
+   else{if((!v.pat||Math.hypot(v.pat.x-v.x,v.pat.y-v.y)<1.2)&&Math.random()<.03){const hall=civHall(v.civ);if(hall){const a=Math.random()*Math.PI*2,d2=rnd(4,14);v.pat={x:cl(Math.round(hall.x+Math.cos(a)*d2),2,N-3),y:cl(Math.round(hall.y+Math.sin(a)*d2),2,N-3)}}}if(v.pat)moveVeh(v,cfg,dt,v.pat.x,v.pat.y)}}
+  // ---- fire: enemy machines in range take the shot, otherwise buildings do
+  const dist=tB?Math.hypot(tB.x-v.x,tB.y-v.y):1e9;
+  const evFire=evSeek||vehNearestEnemyVehicle(v,cfg.rng+0.4,cfg.dom=="air");
   const dFire=evFire?Math.hypot(evFire.x-v.x,evFire.y-v.y):1e9;
-  if(v.cd<=0){
-   if(evFire&&dFire<=cfg.rng){v.cd=v.kind=="artillery"?3.2:1.7;evFire.hp-=cfg.dmg*warMul(v.civ);
-    if(evFire.hp<=0){explodeAt(evFire.x,evFire.y);const nm=civs[v.civ]?civs[v.civ].name:"A rival army";const cn=civs[evFire.civ]?civs[evFire.civ].name:"the wilds";log("💥 "+nm+"’s "+v.kind+" destroyed "+cn+"’s "+evFire.kind+"!")}}
-   else if(!evFire&&tB&&dist<=cfg.rng){v.cd=v.kind=="artillery"?3.2:1.7;tB.dmg=(tB.dmg||0)+cfg.dmg*(1+.15*(civs[v.civ]?civs[v.civ].age||0:0))*(1-defRed(tB.civ));explodeAt(v.x+Math.cos(v.ang||0)*.8,v.y+Math.sin(v.ang||0)*.8,true);
-    if(tB.dmg>=100){const nm=civs[v.civ]?civs[v.civ].name:"A rival army";const cn=DB[tB.k][0];const tc_=tB.civ>=0?civName(tB.civ):"the wilds";log("💥 "+nm+"’s "+v.kind+" leveled "+tc_+"’s "+cn+"!");kill(tB)}}}}
- // soldiers gun down nearby enemy machines (fighters are out of reach of rifles)
+  if(v.cd<=0){const reload=v.kind=="artillery"?3.2:v.kind=="bomber"?3.6:v.kind=="warship"?2.6:1.7;
+   if(evFire&&dFire<=cfg.rng){v.cd=reload;evFire.hp-=cfg.dmg*warMul(v.civ);
+    if(evFire.hp<=0){explodeAt(evFire.x,evFire.y);log("💥 "+civName(v.civ)+"’s "+VEHN[v.kind]+" destroyed "+civName(evFire.civ)+"’s "+VEHN[evFire.kind]+"!")}}
+   else if(!evFire&&tB&&dist<=cfg.rng){v.cd=reload;tB.dmg=(tB.dmg||0)+cfg.dmg*(1+.15*(civs[v.civ]?civs[v.civ].age||0:0))*(1-defRed(tB.civ));explodeAt(v.x+Math.cos(v.ang||0)*.8,v.y+Math.sin(v.ang||0)*.8,true);
+    if(tB.dmg>=100){log("💥 "+civName(v.civ)+"’s "+VEHN[v.kind]+" leveled "+civName(tB.civ)+"’s "+DB[tB.k][0]+"!");kill(tB)}}}}
+ // riflemen gun down nearby enemy ground & sea machines (aircraft fly above the volleys)
  for(const h of H){if(h.job!="soldier"&&h.job!="archer")continue;if(h.civ<0)continue;
   for(const v of V){if(v.civ==h.civ)continue;if(warEnemies(h.civ).indexOf(v.civ)<0)continue;
-   if(v.kind=="fighter")continue;
+   if(VCFCFG[v.kind].dom=="air")continue;
    if(Math.hypot(v.x-h.x,v.y-h.y)<2.4)v.hp-=(h.job=="soldier"?2.6:1.6)+(civs[h.civ]?(civs[h.civ].age||0):0)}}}
 function explodeAt(x,y,small){FN.push({x:Math.round(x),y:Math.round(y),int:small?6:14,t:0})}
 /* ---------- combat & war helpers ---------- */
 function atWar(c){const civ=civs[c];if(!civ)return false;for(let j=0;j<civs.length;j++)if(j!=c&&civ.rel[j]<-45)return true;return false}
 function warEnemies(c){const out=[];if(c<0||!civs[c])return out;for(let j=0;j<civs.length;j++)if(j!=c&&civs[c].rel[j]<-45)out.push(j);return out}
-function countArmy(c){let n=0;for(const h of H)if(h.civ==c&&(h.job=="soldier"||h.job=="archer"))n++;for(const v of V)if(v.civ==c)n+=3;return n}
+function countArmy(c){let n=0;for(const h of H)if(h.civ==c&&(h.job=="soldier"||h.job=="archer"))n++;for(const v of V)if(v.civ==c&&VCFCFG[v.kind]&&VCFCFG[v.kind].mil)n+=3;return n}
 function fightTick(h){const foe=nearestFoeUnit(h,1.6);if(!foe)return false;
  if(h.hp<=15&&h.sk.br<40)return false; // break and flee
  const lvl=lvlOf(h,h.job),brace=h.job=="soldier"?1.5:h.job=="archer"?1:0.8;
@@ -770,7 +851,7 @@ function ai(h){
  if(h.hp<=0)return die(h,h.hu>=100?"starved to death":"died");
  if(!h.home)findHome(h);
  h.in=h.act=="sleep"&&!!home&&near(h,home);
- if(h.g=="F"&&h.sp&&(h.act=="sleep"||h.act=="idle")&&h.age>=14&&h.age<42&&h.kids.length<6&&civs[h.civ]&&civs[h.civ].R.f>25&&Math.random()<.016){const o=bid(h.home);if(o&&o.res.length<bcap(o))birth(h)}
+ if(h.g=="F"&&h.sp&&(h.act=="sleep"||h.act=="idle")&&h.age>=14&&h.age<46&&h.kids.length<8&&civs[h.civ]&&civs[h.civ].R.f>12&&Math.random()<.05){const o=bid(h.home);if(o&&(o.res.length<bcap(o)||Math.random()<.35))birth(h)}
  if(!auto){if(!h.path.length){h.act="idle";h.th="Awaiting orders"}return}
  if(h.path.length)return;
  if(h.pathCd&&gt<h.pathCd){h.act="idle";return}
@@ -813,7 +894,7 @@ function ai(h){
  {const j=h.job;
   if(j=="builder"){const s=nst(h,B.filter(b=>b.p<1));if(!s){h.th="Nothing to build";if(farmerChores(h))return;return wander(h)}
    const lvl=lvlOf(h,"builder");
-   if(go(h,s,"work","Building a "+DB[s.k][0].toLowerCase())==1){s.p+=(1/s.need)*(1+0.35*(lvl-1))*(civHasSmith(h.civ)?1.15:1);h.mo+=.2;gainXp(h,"builder",.6);if(s.p>=1){s.p=1;claimSoon();log(h.name+" finished the "+DB[s.k][0]);if(s.k=="hall"&&s.civ>=0&&civs[s.civ])log("🏙 A new city is founded: "+cityName(s)+"!");snd(330,.1)}}return}
+   if(go(h,s,"work","Building a "+DB[s.k][0].toLowerCase())==1){s.p+=(1.7/s.need)*(1+0.35*(lvl-1))*(civHasSmith(h.civ)?1.15:1);h.mo+=.2;gainXp(h,"builder",.6);if(s.p>=1){s.p=1;claimSoon();log(h.name+" finished the "+DB[s.k][0]);if(s.k=="hall"&&s.civ>=0&&civs[s.civ])log("🏙 A new city is founded: "+cityName(s)+"!");snd(330,.1)}}return}
   if(j=="woodcutter"||j=="miner")return gather(h);
   if(j=="hunter")return hunterAI(h);
   if(j=="fisher")return fisherAI(h);
@@ -854,7 +935,7 @@ function civPop(c){let n=0;for(const h of H)if(h.civ==c)n++;return n}
 function civFoodRate(c){return 0} // (food tracked via daily tally, see newDay)
 function nearestFriendlyMarket(c){return B.filter(b=>b.k=="market"&&b.civ!=c&&b.p>=1&&civs[c].rel[b.civ]>30)}
 function findBest(c,list){for(const k of list){const m=BMETA[k];if(!m)continue;if(m.age>(civs[c]?civs[c].age||0:0))continue;if(B.some(b=>b.k==k&&b.civ==c))continue;return k}return null}
-function planCiv(c){const civ=civs[c];if(!civ||!civ.alive)return;if(B.filter(b=>b.civ==c&&b.p<1).length>=3)return;
+function planCiv(c){const civ=civs[c];if(!civ||!civ.alive)return;if(B.filter(b=>b.civ==c&&b.p<1).length>=5)return;
  const pop=civPop(c),hall=civHall(c);if(!hall)return;
  const age=civ.age||0;
  const has=k=>B.some(b=>b.k==k&&b.civ==c),finished=k=>B.some(b=>b.k==k&&b.civ==c&&b.p>=1);
@@ -885,7 +966,7 @@ function planCiv(c){const civ=civs[c];if(!civ||!civ.alive)return;if(B.filter(b=>
  // golden-age skylines
  if(!k&&age>=3&&free<3){const pick=findBest(c,["apartment","skyscraper"]);if(pick)k=pick}
  if(!k&&age>=1&&free<2){const pick=findBest(c,age>=2?["hotel"]:["inn","manor"]);if(pick)k=pick}
- if(free<2&&!k)k="house";
+ if(free<3&&!k)k="house";
  else if(nFarm*6<pop+2)k="farm";
  else if(civ.R.f>civPop(c)*1.2&&!finished("bakery")&&pop>10)k="bakery";
  else if(!has("school")&&H.some(h=>h.civ==c&&h.age<12))k="school";
@@ -897,7 +978,7 @@ function planCiv(c){const civ=civs[c];if(!civ||!civ.alive)return;if(B.filter(b=>
  else if(!has("granary")&&pop>11)k="granary";
  else if(!has("tavern")&&finished("market")&&pop>9)k="tavern";
  else if(civ.R.f>capRCiv(c)*.85)k="store";
- else if(pop>=14&&nHall<3&&civ.R.g>=80&&civ.R.f>pop*3)k="hall"; // an outpost hall claims new land
+ else if(pop>=10&&nHall<6&&civ.R.g>=60&&civ.R.f>pop*2)k="hall"; // an outpost hall claims new land
  if(!k)return;
  if(takeCiv(c,k))return; // cannotaffort
  if(k!="hall"){const spot=citySpot(hall,k);if(spot){civPlace(civ,k,spot.x,spot.y);roadToward(civ,spot.x,spot.y)}return}
@@ -934,11 +1015,15 @@ function roadToward(civ,tx,ty){ // lay roads (and bridges over water) from hall 
 function diplomacyTick(){ // once per day
  for(let a=0;a<civs.length;a++)for(let b=a+1;b<civs.length;b++){
   const A_=civs[a],B_=civs[b];if(!A_.alive||!B_.alive)continue;
-  let drift=1.6-(A_.perso.agr+B_.perso.agr)/110;             // warmongers drift apart
+  let drift=1.25-(A_.perso.agr+B_.perso.agr)/110;            // warmongers drift apart
   if(A_.perso.pie>65&&B_.perso.pie>65)drift+=.8;             // pious civs respect each other
   if(Math.abs(claimOverlap(a,b))>0)drift-=1.2;               // border friction
   if(A_.warWith&&A_.warWith[b]){const armedA=countArmy(a),armedB=countArmy(b);drift+=(armedA>0&&armedB>0)?.6:2.4} // exhaustion only when a side is spent
   A_.rel[b]=cl(A_.rel[b]+drift,-100,100);B_.rel[a]=A_.rel[b];
+  // spontaneous border skirmishes — history writes itself, wars ignite on their own
+  if(!A_.warWith?.[b]&&!B_.warWith?.[a]&&A_.rel[b]<35&&Math.random()<(.03+(A_.perso.agr+B_.perso.agr)/3000)){
+   A_.rel[b]=cl(A_.rel[b]-rnd(16,38),-100,100);B_.rel[a]=A_.rel[b];
+   log("⚠ A border skirmish inflames "+A_.name+" and "+B_.name+"!")}
   // war declarations
   if(A_.rel[b]<-45&&!A_.warWith?.[b]&&!B_.warWith?.[a]){declare(a,b)}
   else if(A_.rel[b]>12&&A_.warWith?.[b]){makePeace(a,b,"exhaustion")}
@@ -985,12 +1070,12 @@ function tick(){PRI=0;
  A.slice().forEach(a=>aai(a));
  // taverns warm the hearts of everyone nearby
  for(const b of B){if(b.k!="tavern"||b.p<1)continue;for(const h of H){if(h.civ==b.civ&&Math.abs(h.x-b.x)<4.5&&Math.abs(h.y-b.y)<4.5){h.jy=cl(h.jy+.35,0,100)}}}
- if(++tc%4==0){for(let c=0;c<civs.length;c++)planCiv(c)}
+ if(++tc%3==0){for(let c=0;c<civs.length;c++)planCiv(c)}
  const now=performance.now();if(now-lastHud>180){lastHud=now;hud();refreshSheet()}}
 function newDay(){fd=fp-fu;fp=fu=0;
  // ---- the ages of man: perks from finished works, research, ascension ----
  for(const c of civs){if(!c.alive)continue;
-  const pop_=civPop(c.id);let rpGain=1+Math.floor(pop_/9)+(c.age||0)*2; // scholars compound: older realms learn faster
+  const pop_=civPop(c.id);let rpGain=2+Math.floor(pop_/6)+(c.age||0)*3; // scholars compound: older realms learn faster
   for(const b of B){if(b.p<1||b.civ!=c.id)continue;const pk2=perkOf(b.k);
    for(const r of RK)if(pk2[r])c.R[r]=Math.min(capRCiv(c.id),c.R[r]+pk2[r]);
    if(pk2.trade)c.R.g=Math.min(capRCiv(c.id),c.R.g+pk2.trade);
@@ -1008,14 +1093,35 @@ function newDay(){fd=fp-fu;fp=fu=0;
   if(c.R.g<70)continue;
   const mine=V.filter(v=>v.civ==c.id);
   const spawnSrc=B.filter(b=>b.p>=1&&b.civ==c.id&&BMETA[b.k]&&BMETA[b.k].perk.spawn);
-  for(const f of spawnSrc){const kind=BMETA[f.k].perk.spawn;
-   const cap=kind=="fighter"?2:3;
+  for(const f of spawnSrc){let kind=BMETA[f.k].perk.spawn;
+   if(f.k=="airbase"&&Math.random()<.5)kind="bomber"; // air bases field fighters AND bombers
+   const cap=(kind=="fighter"||kind=="bomber"||kind=="warship")?2:3;
    const have=mine.filter(v=>v.kind==kind).length;
-   if(have<cap&&Math.random()<.6){c.R.g-=70;spawnVehicle(kind,c.id,f.x,f.y);break}}}
+   if(have>=cap||Math.random()>=.6)continue;
+   let sx=f.x,sy=f.y;
+   if(VCFCFG[kind].dom=="sea"){const w=shoreNear(f.x,f.y,12);if(!w)continue;sx=w[0];sy=w[1]}
+   c.R.g-=70;spawnVehicle(kind,c.id,sx,sy);break}}
+ // ---- civilian fleets: wagons & trucks haul between cities, boats fish, airliners fly ----
+ for(const c of civs){if(!c.alive)continue;const mine=V.filter(v=>v.civ==c.id);
+  const mkt=B.find(b=>b.p>=1&&b.civ==c.id&&(b.k=="market"||b.k=="grandmarket"));
+  if(mkt&&mine.filter(v=>v.kind=="wagon"||v.kind=="truck").length<2&&c.R.g>=18){c.R.g-=8;spawnVehicle((c.age||0)>=2?"truck":"wagon",c.id,mkt.x,mkt.y,true)}
+  if((c.age||0)>=1&&mine.filter(v=>v.kind=="boat").length<2&&c.R.w>=20){const hall=civHall(c.id);const w=hall&&shoreNear(hall.x,hall.y,18);if(w){c.R.w-=15;spawnVehicle("boat",c.id,w[0],w[1],true)}}
+  if(mine.every(v=>v.kind!="airliner")&&c.R.g>=60){const ap=B.find(b=>b.p>=1&&b.civ==c.id&&b.k=="airport");if(ap){c.R.g-=40;spawnVehicle("airliner",c.id,ap.x,ap.y,true)}}}
  // a wanderer from the wilds joins a living kingdom now and then
- if(H.length<240&&Math.random()<.3){const alive=civs.filter(c=>c.alive);if(alive.length){const c=pk(alive);const hall=civHall(c.id);
+ if(H.length<320&&Math.random()<.55){const alive=civs.filter(c=>c.alive);if(alive.length){const c=pk(alive);const hall=civHall(c.id);
   if(hall){const spot=nearestWalkable(cl(hall.x+rnd(-14,14),2,N-3),cl(hall.y+rnd(-14,14),2,N-3),6);
    if(spot){const h=spawnH(pk(["M","F"]),rnd(16,32),spot[0],spot[1],[],c.id);h.job=pickJob(h);log("🚶 "+h.name+" the wanderer joined "+c.name)}}}}
+ // ---- fallen kingdoms rise again: survivors crown a leader, or settlers recolonize the ruins ----
+ for(const c of civs){if(c.alive)continue;
+  const adults=H.filter(h=>h.civ==c.id&&h.age>=18);
+  if(adults.length>=3){c.alive=true;electLeader(c.id);log("👑 "+c.name+" rises from the ashes!")}
+  else if(Math.random()<.12){
+   let anchor=B.find(b=>b.k=="hall"&&b.civ==c.id)||B.find(b=>b.civ==c.id&&b.b);
+   if(!anchor&&CIV_STARTS[c.id]){const[ax,ay]=CIV_STARTS[c.id];if(walkClear(ax,ay))anchor=mk("hall",ax,ay,1,c.id,true)}
+   if(anchor){const n=rnd(4,7);let placed=0;
+    for(let i=0;i<n;i++){const s=nearestWalkable(cl(anchor.x+rnd(-5,5),2,N-3),cl(anchor.y+rnd(-5,5),2,N-3),6);
+     if(s){const h=spawnH(i%2?"F":"M",rnd(16,36),s[0],s[1],[],c.id);h.job=pickJob(h);placed++}}
+    if(placed){c.R.f+=150;c.R.w+=80;c.R.s+=60;c.alive=true;electLeader(c.id);claimSoon();log("🏕 Settlers arrive to resettle "+c.name+"!")}}}}
  // world event expiry + organic festivals
  if(ev&&gt>=ev.until){log(ev.name+" passes.");ev=null}
  for(const c of civs){if(!c.alive)continue;const pop=civPop(c);
@@ -1103,7 +1209,7 @@ function zoomAt(mx,my,nz){nz=cl(nz,.28,5.5);const wx_=cam.x+mx/cam.z,wy_=cam.y+m
 function ps(id,x,y){ptr[id]={x,y};if(pts().length==1)tap={x,y,cx:cam.x,cy:cam.y,m:0};else{tap=null;pd=pdist();pz=cam.z}}
 function pm(id,x,y){if(!ptr[id])return;ptr[id]={x,y};const p=pts();
  if(p.length>=2){zoomAt((p[0].x+p[1].x)/2,(p[0].y+p[1].y)/2,pz*pdist()/pd)}
- else if(tap){const dx=x-tap.x,dy=y-tap.y;if(Math.hypot(dx,dy)>8)tap.m=1;if(tap.m){cam.x=tap.cx-dx/cam.z;cam.y=tap.cy-dy/cam.z;clampCam()}}}
+ else if(tap){const dx=x-tap.x,dy=y-tap.y;if(Math.hypot(dx,dy)>8){tap.m=1;follow=null}if(tap.m){cam.x=tap.cx-dx/cam.z;cam.y=tap.cy-dy/cam.z;clampCam()}}}
 function pe(id,x,y){if(!ptr[id])return;delete ptr[id];if(tap&&!pts().length&&!tap.m)onTap(x,y);if(!pts().length)tap=null}
 cv.addEventListener("touchstart",e=>{e.preventDefault();for(const t of e.changedTouches)ps(t.identifier,t.clientX,t.clientY)},{passive:false});
 cv.addEventListener("touchmove",e=>{e.preventDefault();for(const t of e.changedTouches)pm(t.identifier,t.clientX,t.clientY)},{passive:false});
@@ -1113,7 +1219,7 @@ cv.addEventListener("mousedown",e=>ps("m",e.clientX,e.clientY));
 addEventListener("mousemove",e=>pm("m",e.clientX,e.clientY));addEventListener("mouseup",e=>pe("m",e.clientX,e.clientY));
 cv.addEventListener("wheel",e=>{e.preventDefault();zoomAt(e.clientX,e.clientY,cam.z*(e.deltaY<0?1.15:.87))},{passive:false});
 let mmDrag=false;
-function mmGo(e){const r=$("mm").getBoundingClientRect(),cx_=(e.clientX-r.left)/r.width*N,cy_=(e.clientY-r.top)/r.height*N;cam.x=cx_*TS-W/cam.z/2;cam.y=cy_*TS-HH/cam.z/2;clampCam()}
+function mmGo(e){follow=null;const r=$("mm").getBoundingClientRect(),cx_=(e.clientX-r.left)/r.width*N,cy_=(e.clientY-r.top)/r.height*N;cam.x=cx_*TS-W/cam.z/2;cam.y=cy_*TS-HH/cam.z/2;clampCam()}
 $("mm").addEventListener("pointerdown",e=>{mmDrag=true;$("mm").setPointerCapture(e.pointerId);mmGo(e)});
 $("mm").addEventListener("pointermove",e=>{if(mmDrag)mmGo(e)});
 $("mm").addEventListener("pointerup",()=>mmDrag=false);$("mm").addEventListener("pointercancel",()=>mmDrag=false);
@@ -1159,8 +1265,8 @@ function doPend(x,y,fx,fy){const p=pend,h=p.h;pend=null;
 
 /* ---------- UI: audio, log, HUD, civ bar, toolbar, sheet, menu ---------- */
 let ac;function snd(f,d,ty,v){if(mute)return;try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();if(ac.resume)ac.resume();const o=ac.createOscillator(),g=ac.createGain();o.type=ty||"square";o.frequency.value=f;g.gain.value=v||.04;g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+d)}catch(e){}}
-function log(m){Lg.push({m,t:performance.now()});if(Lg.length>6)Lg.shift();renderLog()}
-function renderLog(){const n=performance.now();$("log").innerHTML=Lg.filter(l=>n-l.t<12000).slice(-4).map(l=>"<div>"+l.m+"</div>").join("")}
+function log(m){Lg.push({m,t:performance.now()});if(Lg.length>9)Lg.shift();renderLog()}
+function renderLog(){const n=performance.now();$("log").innerHTML=Lg.filter(l=>n-l.t<14000).slice(-5).map(l=>"<div>"+l.m+"</div>").join("")}
 function hud(){const pop=H.length,jy=pop?H.reduce((s,h)=>s+h.jy,0)/pop:0,h=hour(),c=(n,col,v)=>`<i style="--c:${col}">${n} ${v}</i>`;
  buildCivBar();const act=activeCiv();
  $("hud").innerHTML=c("Wood","#c8864a",R.w|0)+c("Stone","#9aa0ac",R.s|0)+c("Food","#e0553a",R.f|0)+c("Gold","#ffd75e",R.g|0)+c("Pop","#8fd",pop)+c("Joy","#fd5",jy|0)+c("/day","#6c6",(fd>=0?"+":"")+(fd|0))+
@@ -1168,7 +1274,9 @@ function hud(){const pop=H.length,jy=pop?H.reduce((s,h)=>s+h.jy,0)/pop:0,h=hour(
  const mb=$("mm");mb.title=act?act.name:""}
 function buildCivBar(){const el=$("civbar");if(!el)return;el.innerHTML=civs.map((c,i)=>{const pop=civPop(i),war=atWar(i)?" ⚔":"";
  const fam=c.R.f<pop*3?" 🌾!":"";return `<button data-c="${i}" class="${i==civSel?"on":""}" style="border-color:${c.col};color:${i==civSel?"#1b1b1b":c.col};${i==civSel?"background:"+c.col:""}">${c.sym} ${c.name} · ${pop} ⌂${B.filter(b=>b.k=="hall"&&b.civ==i).length}${war}${fam}</button>`}).join("")}
-$("civbar").onclick=e=>{const b=e.target.closest("button");if(!b)return;civSel=+b.dataset.c;snd(600,.04);buildCivBar();hud();if(sel)openSheet()};
+$("civbar").onclick=e=>{const b=e.target.closest("button");if(!b)return;const c=+b.dataset.c;
+ if(c==civSel){const hall=civHall(c);if(hall){follow=null;cam.x=hall.x*TS-W/cam.z/2;cam.y=hall.y*TS-HH/cam.z/2;clampCam()}} // tap again to fly to its capital
+ civSel=c;snd(600,.04);buildCivBar();hud();if(sel)openSheet()};
 function info(){$("info").textContent=pend?pend.msg:tool=="sel"?"Tap a person or building to inspect":(LB[tool]||"")+(DB[tool]?" · costs from divine stockpile":"")}
 const iconCache={};
 function buildBar(){
@@ -1201,7 +1309,7 @@ function bStats(o){if(o.p<1)return `<p>Under construction: ${(o.p*100)|0}%</p>`+
  return s}
 function openSheet(){const s=sel,sh=$("sheet");if(!s||pend){sh.classList.remove("open");return}const o=s.o;
  if(s.t=="h"){$("sh").innerHTML=`<div class="hd"><b>${o.name}</b><span>${lbl(o)} · ${JN[o.job]}</span><button data-a="x">✕</button></div>
- <div class="g"><button data-a="job">Assign Job</button><button data-a="hs">Assign House</button><button data-a="mr">Force Marry To…</button><button data-a="bb">Make Have Baby</button><button data-a="go">Go Here</button><button data-a="tp">Teleport</button><button data-a="rn">Rename</button><button data-a="kl">Kill</button></div>
+ <div class="g"><button data-a="fw">📍 Follow</button><button data-a="job">Assign Job</button><button data-a="hs">Assign House</button><button data-a="mr">Force Marry To…</button><button data-a="bb">Make Have Baby</button><button data-a="go">Go Here</button><button data-a="tp">Teleport</button><button data-a="rn">Rename</button><button data-a="kl">Kill</button></div>
  <div class="g" id="jl" hidden>${Object.keys(JN).filter(j=>j!="child"&&j!="none").map(j=>`<button data-a="sj" data-v="${j}">${JN[j]}</button>`).join("")}</div>`}
  else{const d=DB[o.k],c=d[1].map(v=>v*o.lvl),up=o.p>=1&&o.lvl<3&&c.some(v=>v),ci=c.map((v,i)=>v?v+" "+RN[i][0]:"").filter(Boolean).join(" ");
   $("sh").innerHTML=`<div class="hd"><b>${d[0]}${o.lvl>1?" Lv"+o.lvl:""}</b><span>${o.p<1?"Construction site":"Building"}</span><button data-a="x">✕</button></div>
@@ -1210,6 +1318,7 @@ function openSheet(){const s=sel,sh=$("sheet");if(!s||pend){sh.classList.remove(
 function refreshSheet(){if(!sel||pend)return;$("ss").innerHTML=sel.t=="h"?hStats(sel.o):bStats(sel.o)}
 $("sheet").onclick=e=>{const b=e.target.closest("button");if(!b||!sel)return;const a=b.dataset.a,o=sel.o;snd(600,.04);
  if(a=="x"){sel=null;openSheet()}
+ else if(a=="fw"){follow=o;$("sheet").classList.remove("open");log("📍 Following "+o.name+" — drag the map to stop")}
  else if(a=="job")$("jl").hidden=!$("jl").hidden
  else if(a=="sj"){if(o.age<12)log("Children go to school");else{o.job=b.dataset.v;o.tg=null;o.path=[];log(o.name+" is now a "+JN[o.job].toLowerCase());openSheet()}}
  else if(a=="hs")pnd({t:"hs",h:o,msg:"Tap a house for "+o.name})
@@ -1235,7 +1344,7 @@ addEventListener("keydown",e=>{if(/INPUT|TEXTAREA/.test((e.target&&e.target.tagN
  const map={"0":0,"1":1,"2":2,"3":4,"4":8,"5":16,"6":32,"7":100};
  if(map[k]!=null){setSpd(map[k]);snd(600,.04);return}
  const P=140/cam.z;
- if(k=="ArrowLeft"){cam.x-=P;clampCam()}else if(k=="ArrowRight"){cam.x+=P;clampCam()}else if(k=="ArrowUp"){cam.y-=P;clampCam()}else if(k=="ArrowDown"){cam.y+=P;clampCam()}
+ if(k=="ArrowLeft"||k=="a"||k=="A"){follow=null;cam.x-=P;clampCam()}else if(k=="ArrowRight"||k=="d"||k=="D"){follow=null;cam.x+=P;clampCam()}else if(k=="ArrowUp"||k=="w"||k=="W"){follow=null;cam.y-=P;clampCam()}else if(k=="ArrowDown"||k=="s"||k=="S"){follow=null;cam.y+=P;clampCam()}
  else if(k=="+"||k=="=")zoomAt(W/2,HH/2,cam.z*1.2);else if(k=="-")zoomAt(W/2,HH/2,cam.z*.84);
  else if(k=="c"||k=="C"){civSel=(civSel+1)%civs.length;buildCivBar();hud()}
  else if(k=="m"||k=="M")menu();
@@ -1262,14 +1371,15 @@ function icon(k){const cached=iconCache[k];if(cached)return cached.cloneNode?clo
 function cloneIcon(c){const n=document.createElement("canvas");n.width=c.width;n.height=c.height;n.getContext("2d").drawImage(c,0,0);return n}
 
 /* ---------- save / load: RLE-compressed tiles, compact records ---------- */
-const KEY="pixelgods2";
+const KEY="pixelgods3"; // new key: old-format worlds from previous versions are left behind
 function rleEnc(u8){let out=[],cur=u8[0],n=1;for(let i=1;i<u8.length;i++){if(u8[i]===cur&&n<255)n++;else{out.push(cur,n);cur=u8[i];n=1}}out.push(cur,n);return out.join(".")}
 function rleDec(s){const p=s.split("."),out=new Uint8Array(N*N);let j=0;for(let i=0;i<p.length&&j<N*N;i+=2){const v=+p[i],n=+p[i+1];out.fill(v,j,Math.min(N*N,j+n));j+=n}return out}
 function packH(h){return [h.id,h.name,h.civ,h.g,h.age,h.job,Math.round(h.hu),Math.round(h.en),Math.round(h.jy),Math.round(h.hp),Math.round(h.mo),+h.x.toFixed(2),+h.y.toFixed(2),h.home,h.sp,h.pa,h.kids,Math.round(h.sk.we),Math.round(h.sk.gr),Math.round(h.sk.br),Math.round(h.sk.so),Math.round(h.sk.fa),h.xp,h.w|0]}
 function unpackH(a){const h={id:a[0],name:a[1],civ:a[2],g:a[3],age:a[4],job:a[5],hu:a[6],en:a[7],jy:a[8],hp:a[9],mo:a[10],x:a[11],y:a[12],home:a[13],sp:a[14],pa:a[15]||[],kids:a[16]||[],rel:{},path:[],act:"idle",th:"Hello!",sk:{we:a[17],gr:a[18],br:a[19],so:a[20],fa:a[21]},xp:a[22]||{},w:a[23]||0};H.push(h);return h}
 function packO(o){return [o.k,o.x,o.y,o.lvl,o.civ,o.b?1:0,o.b?+o.p.toFixed(2):0,o.b?o.res:0,o.b?o.need:0,o.dmg?Math.round(o.dmg):0,o.grow?+o.grow.toFixed(2):0,o.id,o.city||0,o.capital?1:0]}
-function ser(){return JSON.stringify({v:3,tl:rleEnc(tl),obs:ob.filter(Boolean).map(packO),Hs:H.map(packH),A,R,gt,nid,wx,wt,auto,fd,
- civ:civs.map(c=>({name:c.name,leader:c.leader,leaderName:c.leaderName,leaderId:c.leaderId,R:c.R,rel:c.rel,wars:c.wars,trades:c.trades,kills:c.kills,alive:c.alive,perso:c.perso,age:c.age||0,research:c.research||0})),civSel,ev:ev})}
+function ser(){return JSON.stringify({v:4,tl:rleEnc(tl),obs:ob.filter(Boolean).map(packO),Hs:H.map(packH),A,R,gt,nid,wx,wt,auto,fd,
+ V:V.map(v=>[v.kind,v.civ,+v.x.toFixed(1),+v.y.toFixed(1),Math.round(v.hp)]),
+ civ:civs.map(c=>({name:c.name,leader:c.leader,leaderName:c.leaderName,leaderId:c.leaderId,R:c.R,rel:c.rel,wars:c.wars,trades:c.trades,kills:c.kills,alive:c.alive,perso:c.perso,age:c.age||0,research:c.research||0,warWith:c.warWith||{}})),civSel,ev:ev})}
 function des(s){const d=JSON.parse(s);tl=rleDec(d.tl);ob=new Array(N*N).fill(null);B=[];
  let maxId=0;
  for(const a of d.obs){const o={k:a[0],x:a[1],y:a[2],lvl:a[3]||1,civ:a[4]==null?-1:a[4],id:a[11]||++maxId,city:a[12]||undefined,capital:!!a[13]};if(o.id>maxId)maxId=o.id;if(o.k=="hall"&&!o.city)o.city=genCityName();if(a[5]){o.b=1;o.p=a[6];o.res=a[7]||[];o.need=a[8]||1;o.dmg=a[9]||0;B.push(o)}else if(a[0]=="wheat"||a[0]=="sapling")o.grow=a[10]||0;ob[o.y*N+o.x]=o}
@@ -1277,11 +1387,12 @@ function des(s){const d=JSON.parse(s);tl=rleDec(d.tl);ob=new Array(N*N).fill(nul
  for(const h of H){if(h.id>maxId)maxId=h.id}
  for(const a of A){a.id=++maxId}
  R=d.R;gt=d.gt;nid=Math.max(d.nid||0,maxId+1);wx=d.wx;wt=d.wt;auto=d.auto;fd=d.fd||0;fp=fu=0;civSel=d.civSel||0;
- civs=(d.civ||[]).map((c,i)=>Object.assign({id:i,title:CIVDEF[i]?CIVDEF[i].title:"",col:CIVDEF[i]?CIVDEF[i].col:"#fff",dark:CIVDEF[i]?CIVDEF[i].dark:"#333",sym:CIVDEF[i]?CIVDEF[i].sym:"⚑",age:0,research:0},c));V=[];
+ civs=(d.civ||[]).map((c,i)=>Object.assign({id:i,title:CIVDEF[i]?CIVDEF[i].title:"",col:CIVDEF[i]?CIVDEF[i].col:"#fff",dark:CIVDEF[i]?CIVDEF[i].dark:"#333",sym:CIVDEF[i]?CIVDEF[i].sym:"⚑",age:0,research:0},c));
+ V=(d.V||[]).map(a=>({id:nid++,kind:a[0],civ:a[1],x:a[2],y:a[3],hp:a[4],path:null,cd:0,repath:0,ang:0,veh:true})).filter(v=>VCFCFG[v.kind]&&civs[v.civ]);
  claim=new Int8Array(N*N).fill(-1);claimAll();resClear();lastDay=dayN();sel=null;pend=null;mmDirty=true;acc=0;tickAcc=0;ev=d.ev||null;
  chunks.clear();chunkDirtySet.clear();
  $("au").textContent="Auto "+(auto?"ON":"OFF");$("au").classList.toggle("on",!auto);buildCivBar();hud();info();openSheet()}
-function menu(){$("mb").innerHTML=`<h3>Menu</h3><div class="g"><button data-m="save">Save</button><button data-m="load">Load</button><button data-m="down">Download save</button><button data-m="up">Import file…</button><button data-m="dip">Diplomacy</button><button data-m="oracle">Ask the Oracle</button><button data-m="new">New world</button><button data-m="help">How to play</button><button data-m="close">Close</button></div><p class="mu">Saves are compressed; 512² worlds fit in one file.</p><input type="file" id="impf" accept=".json,.txt,application/json" hidden>`;
+function menu(){$("mb").innerHTML=`<h3>Menu</h3><div class="g"><button data-m="save">Save now</button><button data-m="load">Load</button><button data-m="asave">Autosave: ${autosave?"ON":"OFF"}</button><button data-m="down">Download save</button><button data-m="up">Import file…</button><button data-m="dip">Diplomacy</button><button data-m="oracle">Ask the Oracle</button><button data-m="restart" style="border-color:#e8543a;color:#e8543a">⟲ Restart World</button><button data-m="help">How to play</button><button data-m="close">Close</button></div><p class="mu">The world autosaves to this browser every 30s and when you leave the tab, and reloads automatically on your next visit. <b>Restart World</b> wipes the save and begins a fresh world.</p><input type="file" id="impf" accept=".json,.txt,application/json" hidden>`;
  $("modal").style.display="flex"}
 function help(){$("mb").innerHTML=`<h3>You are God</h3>
 <p><b>Drag</b> to pan · <b>pinch / wheel</b> to zoom · <b>tap</b> to select or place. Pick a tab at the bottom, choose a power, then tap the map. <b>Select</b> (God tab) inspects anyone.</p>
@@ -1291,7 +1402,9 @@ function help(){$("mb").innerHTML=`<h3>You are God</h3>
 <p><b>Speed:</b> 0/II pauses, 1–4 map to keys 1–4, 8/16/32/100× on keys 4–7, <b>Space</b> pauses/resumes, <b>arrows</b> pan, <b>+/−</b> zoom, <b>C</b> cycles kingdoms, <b>M</b> menu, <b>Esc</b> closes. At 100× a game day passes every ~1.2 s — auto-quality will trim effects if your device needs it.</p>
 <p><b>The Four Ages.</b> Kingdoms research their way from the <b>Medieval</b> age into the <b>Renaissance</b>, <b>Industrial</b> and <b>Modern</b> ages on their own — schools, academies, universities and laboratories accumulate knowledge every dawn. Each ascension fills every citizen with joy and unlocks a wave of new buildings, from mud-and-thatch to glass towers.</p>
 <p><b>170+ buildings.</b> The bottom palette is split by era: <b>Age I</b> (Medieval — mills, chapels, inns, stables), <b>Age II</b> (Renaissance — universities, hospitals, banks, forts and arsenals), <b>Age III</b> (Industrial — factories, railways, tank foundries, artillery), <b>Age IV</b> (Modern — skyscrapers, airports, nuclear reactors, air bases). Kingdoms build era-appropriate works as they advance; God may place any of them.</p>
-<p><b>War machines.</b> A realm at war with foundries, gun factories, air bases and tank works rolls out real vehicles — battle tanks, artillery guns and fighters — that hunt enemy cities, shell buildings and duel enemy machines. Fighters strafe from the air; soldiers with rifles can't reach them, but they tear apart ground armour. Each age also hardens discipline (+18% damage per age) and strengthens walls.</p>
+<p><b>Vehicles on land, sea and air.</b> Every realm runs civilian fleets: <b>trade wagons</b> (upgrading to <b>cargo trucks</b> in the Industrial age) haul goods between cities and friendly markets, <b>fishing boats</b> work the lakes for food, and <b>airliners</b> fly gold between airports. At war, the factories answer: <b>battle tanks</b> and <b>artillery</b> from tank foundries, <b>fighters and bombers</b> from air bases, and <b>warships</b> from naval docks that shell coastal cities from the water. Fighters duel enemy aircraft; rifles can't touch anything in the sky, but they shred ground and sea machines. Each age hardens discipline (+18% damage per age). Military vehicles glow <b style="color:#ff5a3a">red</b> on the minimap, trade <b style="color:#ffd75e">gold</b>.</p>
+<p><b>Autosave.</b> The world saves itself to this browser every 30 seconds and whenever you leave the tab, and loads automatically next visit. Use <b>Menu ▸ Restart World</b> to wipe it and begin anew, or toggle autosave off in the menu.</p>
+<p><b>Quality of life:</b> <b>WASD</b> or arrows pan · tap a selected kingdom's chip again to fly to its capital · <b>📍 Follow</b> on any citizen locks the camera to them (drag to stop) · vehicles appear on the minimap.</p>
 <p><b>New:</b> Barracks (war training, +12% damage each, up to +36%), Granary (+250 food storage and less daily upkeep each), Tavern (nearby subjects are happier). World events strike — summer <b>droughts</b> wither wheat, spring <b>bountiful harvests</b> overflow, and well-fed civs with bakeries and markets throw <b>harvest festivals</b>.</p>
 <p>Your <b>divine stockpile</b> (top-left) feeds your powers and refills slowly each day; each kingdom keeps its own treasury — feed them with <b>Prosper</b>, strengthen them with <b>Bless</b>. Found a new house with <b>Found Civ</b> (max five), or stoke wars with <b>Incite War</b>.</p>
 <p>New construction sites need builders — keep a few jobless adults around. Fire spreads: keep firefighters near forests, or bring rain. Disease, famine and wolves all cull the flock.</p>
@@ -1324,8 +1437,13 @@ $("mb").onclick=e=>{const b=e.target.closest("button");if(!b)return;const m=b.da
   else if(m=="up"){const f=$("impf");f.onchange=()=>{const file=f.files[0];if(!file)return;const r=new FileReader();r.onload=()=>{try{des(String(r.result));$("modal").style.display="none";log("Save imported")}catch(err){log("Import failed: "+(err.message||err))}};r.readAsText(file)};f.click()}
   else if(m=="dip")diplomacy()
   else if(m=="oracle")oracle()
-  else if(m=="new"){if(confirm("Start a brand new world with five fresh kingdoms?")){newWorld(5);$("modal").style.display="none"}}
+  else if(m=="asave"){autosave=autosave?0:1;log("Autosave "+(autosave?"enabled":"disabled"));menu()}
+  else if(m=="restart"){if(confirm("Erase the saved world and start a brand new one with five fresh kingdoms?")){try{localStorage.removeItem(KEY)}catch(_){}follow=null;newWorld(5);try{localStorage.setItem(KEY,ser())}catch(_){}$("modal").style.display="none";log("⟲ A new world dawns")}}
   else if(m=="help")help()}catch(err){log("That did not work: "+(err.message||err))}};
+/* autosave: every 30s of real time, and whenever the tab is hidden */
+setInterval(()=>{if(autosave&&civs){try{localStorage.setItem(KEY,ser())}catch(_){}}},30000);
+addEventListener("visibilitychange",()=>{if(document.hidden&&autosave&&civs){try{localStorage.setItem(KEY,ser())}catch(_){}}});
+addEventListener("pagehide",()=>{if(autosave&&civs){try{localStorage.setItem(KEY,ser())}catch(_){}}});
 
 /* ---------- minimap ---------- */
 const MC=[[109,187,80],[47,111,181],[230,212,142],[40,110,50],[124,128,138],[143,109,70]];
@@ -1339,6 +1457,7 @@ function mmDraw(){const S=128,im=mmc.createImageData(S,S),d=im.data,step=N/S;
  mmc.putImageData(im,0,0);
  for(const b of B){if(b.civ>=0&&civs[b.civ]&&b.k=="hall"){mmc.fillStyle=civs[b.civ].col;mmc.fillRect(b.x/step-1,b.y/step-1,3,3)}}
  mmc.fillStyle="#fff";for(const h of H)mmc.fillRect(h.x/step,h.y/step,1,1);
+ for(const v of V){mmc.fillStyle=VCFCFG[v.kind]&&VCFCFG[v.kind].mil?"#ff5a3a":"#ffd75e";mmc.fillRect(v.x/step-.5,v.y/step-.5,2,2)}
  mmc.strokeStyle="#ffd75e";mmc.lineWidth=1;const vw=W/cam.z/TS/step,vh=HH/cam.z/TS/step;mmc.strokeRect(cam.x/TS/step,cam.y/TS/step,vw,vh)}
 function hexRgb(hx){const n=parseInt(hx.slice(1),16);return[(n>>16)&255,(n>>8)&255,n&255]}
 setInterval(()=>{mmDraw();renderLog();buildCivBar();document.documentElement.style.setProperty("--hh",$("top").offsetHeight+"px");if(mmDirty){mmDirty=false}},500);
@@ -1348,14 +1467,22 @@ function rs(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;HH=innerHeight;cv
 addEventListener("resize",rs);addEventListener("orientationchange",()=>setTimeout(rs,200));
 let last=0;
 let fpsAvg=1/60,fpsClock=0;
-function loop(t){const dt=Math.min(.1,(t-last)/1000||0);last=t;upd(dt);draw(t/1000);
+function loop(t){const dt=Math.min(.1,(t-last)/1000||0);last=t;upd(dt);
+ if(follow){if(H.indexOf(follow)<0&&V.indexOf(follow)<0)follow=null;else{cam.x=follow.x*TS-W/cam.z/2;cam.y=follow.y*TS-HH/cam.z/2;clampCam()}}
+ draw(t/1000);
  // auto-quality: ease render cost down (or back up) based on real frame rate
  fpsAvg=fpsAvg*.95+dt*.05;fpsClock+=dt;
  if(fpsClock>2){fpsClock=0;
   if(fpsAvg>.034&&dpr>1){dpr=1;rs();if(spd>=32)log("Auto-quality: rendering simplified for smoothness")}
   else if(fpsAvg<.013&&dpr<Math.min(devicePixelRatio||1,2)){dpr=Math.min(devicePixelRatio||1,2);rs()}}
  requestAnimationFrame(loop)}
-rs();newWorld(5);buildBar();buildCivBar();setSpd(1);
+rs();
+let bootLoaded=false;
+try{const s=localStorage.getItem(KEY);if(s){des(s);
+ // sanity check: never restore a dead world (no living kingdoms / no humans)
+ if(civs&&civs.some(c=>c.alive)&&H.length>0)bootLoaded=true}}catch(e){bootLoaded=false}
+if(!bootLoaded)newWorld(5);else log("🌍 World restored from autosave — Menu ▸ Restart World for a fresh start");
+buildBar();buildCivBar();setSpd(1);
 try{if(!localStorage.getItem("pg_tut2"))help()}catch(_){help()}
 requestAnimationFrame(loop);
-</script></body></html>
+</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a62ac622dabe8e49',t:'MTc5NjA1MTM3NA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a62ac622dabe8e49',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body></html>
