@@ -36,6 +36,8 @@ p{margin:6px 0}.mu{color:var(--mu)}
 .box{background:#1a2033;border:2px solid var(--ac);border-radius:12px;padding:14px;max-width:460px;width:100%;max-height:88vh;overflow:auto;touch-action:pan-y;font-size:13px;user-select:text}
 .box h3{margin:0 0 8px;font-size:18px}textarea,input[type=text]{width:100%;margin-top:8px;background:#0d1117;color:var(--tx);border:2px solid var(--bd);border-radius:8px;font:11px monospace;user-select:text;padding:6px}
 .dip{display:flex;align-items:center;gap:6px;margin:2px 0;font-size:11px}.dip b{width:86px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.dip i{flex:1;height:9px;background:#0007;border-radius:5px;overflow:hidden}.dip s{display:block;height:100%}
+.sets{display:grid;grid-template-columns:1fr 1fr;gap:7px 10px;margin:8px 0}.setrow{display:flex;flex-direction:column;gap:3px;background:#111728;border:1px solid var(--bd);border-radius:7px;padding:6px}.setrow label{color:var(--mu);font-size:11px}.setrow select{width:100%;min-height:34px;background:#0d1117;color:var(--tx);border:1px solid var(--bd);border-radius:5px;padding:4px;font:inherit}.setcheck{flex-direction:row;align-items:center;justify-content:space-between}.setcheck input{width:20px;height:20px;accent-color:var(--ac)}
+@media (max-width:500px){.sets{grid-template-columns:1fr}}
 @media (max-height:520px){#items button{height:54px}#items button span{display:none}#info{min-height:16px}}
 @media (max-width:560px){#hud i{font-size:10px}#mm{width:88px;height:88px}}
 </style></head><body>
@@ -250,6 +252,14 @@ const INVCAP=24; // how much a person can carry in their pack
 /* The growth update deliberately makes change obvious over only a few days. There is
    no lifetime/per-city building limit: money, land and labour are the only brakes. */
 const GROWTH={claimMul:2.35,hallBonus:8,buildSpeed:3.2,cityRadius:18,plansPerWave:3};
+/* World settings are one-shot: nextWorldRules configures the next reset, newWorld()
+   copies it into worldRules, then immediately restores the next-reset form to defaults. */
+const WORLD_DEFAULTS=Object.freeze({countries:5,economy:true,resourceDensity:1,birthRate:1,buildRate:1,land:"balanced",forest:"normal",mountains:"normal",lakes:true,wildlife:true});
+const LAND_GEN={balanced:{water:.28,sand:.33,lakes:8},continental:{water:.22,sand:.27,lakes:5},islands:{water:.35,sand:.405,lakes:11},dry:{water:.16,sand:.22,lakes:2}};
+const FOREST_GEN={off:2,sparse:.68,normal:.56,dense:.46},MOUNTAIN_GEN={off:2,flat:.78,normal:.66,rugged:.56};
+const defaultWorldRules=()=>Object.assign({},WORLD_DEFAULTS);
+function normalizeWorldRules(o){o=o||{};const one=(v,a,d)=>a.includes(+v)?+v:d,choice=(v,a,d)=>a.includes(v)?v:d;return{countries:Math.max(1,Math.min(5,Math.round(+o.countries||5))),economy:o.economy!==false,resourceDensity:one(o.resourceDensity,[0,.5,1,2],1),birthRate:one(o.birthRate,[0,.5,1,2,4],1),buildRate:one(o.buildRate,[0,.5,1,2,4],1),land:choice(o.land,Object.keys(LAND_GEN),"balanced"),forest:choice(o.forest,Object.keys(FOREST_GEN),"normal"),mountains:choice(o.mountains,Object.keys(MOUNTAIN_GEN),"normal"),lakes:o.lakes!==false,wildlife:o.wildlife!==false}}
+let worldRules=defaultWorldRules(),nextWorldRules=defaultWorldRules();
 const LEGACY_LOOK={house:"house2",farm:"crop",bakery:"shop",smith:"factory",market:"awning",church:"spire",school:"school",barn:"barn",well:"flat",store:"barn",hall:"hall",tower:"tower",barracks:"fort",tavern:"shop",granary:"barn"};
 const REFIT_SKIP=new Set(["road","bridge","fence","canal"]);
 const AGE_HOMES=[["house","inn"],["manor","inn","poorhouse"],["hotel","manor","orphanage"],["apartment","skyscraper","grandhotel"]];
@@ -286,7 +296,7 @@ function nameCity(o,capital){if(o.k!="hall")return o;if(!o.city)o.city=genCityNa
 const LEAD=["King","Queen","Warlord","Archon","High Speaker"];
 
 /* ---------- state ---------- */
-let tl,ob,claim,B,H,A,FN,R,civs,gt,nid,wx,wt,auto,spd,tc,fp,fu,fd,lastDay,sel=null,pend=null,tool="Age I",cat="Age I",bolt=null,fl=0,mute=0,Lg=[],PRI=0,civSel=0,mmDirty=true,ev=null,V=[],follow=null,autosave=1;
+let tl,ob,claim,B,H,A,FN,R,civs,gt,nid,wx,wt,auto,spd,tc,fp,fu,fd,lastDay,sel=null,pend=null,tool="Age I",cat="Age I",bolt=null,fl=0,mute=0,Lg=[],PRI=0,civSel=0,mmDirty=true,ev=null,V=[],follow=null,autosave=1,worldStarts=[];
 const cam={x:0,y:0,z:2};
 const rnd=(a,b)=>a+Math.floor(Math.random()*(b-a+1)),pk=a=>a[rnd(0,a.length-1)],cl=(v,a,b)=>Math.max(a,Math.min(b,v));
 const hour=()=>(gt%DAY)/DAY*24,dayN=()=>Math.floor(gt/DAY),seas=()=>Math.floor(dayN()/5)%4,lite=()=>cl(Math.cos((hour()-13)*Math.PI/12)+.35,0,1);
@@ -308,10 +318,10 @@ const warMul=c=>1+.12*Math.min(3,countB(c,"barracks"))+(civs[c]?(civs[c].age||0)
 function capRDivine(){let s=1200;for(const b of B)if(b.k=="store"&&b.p>=1)s+=150;return s}
 function addDiv(r,n){R[r]=Math.min(capRDivine(),R[r]+n);if(r=="f")fp+=n}
 function addCiv(id,r,n){const c=civs[id];if(!c)return;c.R[r]=Math.min(capRCiv(id),c.R[r]+n);if(r=="f")fp+=n}
-function takeCiv(id,k){const c=civs[id],cost=DB[k]?DB[k][1]:[0,0,0,0];for(let i=0;i<4;i++)if(c.R[RK[i]]<cost[i])return RN[i];return""}
-function spendCiv(id,k){DB[k][1].forEach((v,j)=>civs[id].R[RK[j]]-=v)}
-function spendDiv(k){const cost=DB[k]?DB[k][1]:[0,0,0,0];cost.forEach((v,j)=>R[RK[j]]-=v)}
-function lackDiv(k){const c=DB[k]?DB[k][1]:[0,0,0,0];for(let i=0;i<4;i++)if(R[RK[i]]<c[i])return RN[i];return""}
+function takeCiv(id,k){if(!worldRules.economy)return"";const c=civs[id],cost=DB[k]?DB[k][1]:[0,0,0,0];for(let i=0;i<4;i++)if(c.R[RK[i]]<cost[i])return RN[i];return""}
+function spendCiv(id,k){if(!worldRules.economy)return;DB[k][1].forEach((v,j)=>civs[id].R[RK[j]]-=v)}
+function spendDiv(k){if(!worldRules.economy)return;const cost=DB[k]?DB[k][1]:[0,0,0,0];cost.forEach((v,j)=>R[RK[j]]-=v)}
+function lackDiv(k){if(!worldRules.economy)return"";const c=DB[k]?DB[k][1]:[0,0,0,0];for(let i=0;i<4;i++)if(R[RK[i]]<c[i])return RN[i];return""}
 const nms=a=>a.map(hid).filter(Boolean).map(x=>x.name).join(", ")||"none";
 const CITY_TIERS=[[0,"Village","·"],[9,"Town","▲"],[16,"City","◆"],[25,"Metropolis","★"]];
 function cityTier(pop){let t=CITY_TIERS[0];for(const tier of CITY_TIERS)if(pop>=tier[0])t=tier;return t}
@@ -386,48 +396,48 @@ function claimAll(){const next=new Int8Array(N*N).fill(-1),influence=new Float32
  claim.set(next);mmDirty=true;
  if(cs.size){for(const key of cs){chunks.delete(key);chunkDirtySet.delete(key)}}}
 
-const CIV_STARTS=[[96,96],[416,96],[96,416],[416,416],[256,64]];
-function newWorld(civsWanted){
-  const sd=Math.random()*1000|0;tl=new Uint8Array(N*N);ob=new Array(N*N).fill(null);claim=new Int8Array(N*N).fill(-1);B=[];H=[];A=[];FN=[];resGrid=new Map();
-  nid=1;acc=0;tickAcc=0;ev=null;
-  for(let y=0;y<N;y++)for(let x=0;x<N;x++){const d=Math.hypot(x-N/2,y-N/2)/(N*.52),e=fbm(x,y,sd)-d*d*.42,m=fbm(x,y,sd+9);tl[y*N+x]=e<.28?1:e<.33?2:e>.66?4:m>.56?3:hash(x,y,5)>.965?5:0}
-  // organic lakes (no map-spanning rivers, so kingdoms are never cut off)
-  for(let L=0;L<8;L++){const lx=rnd(60,N-60),ly=rnd(60,N-60),lr=rnd(5,14);
+function worldStartLayout(n){const layouts={
+ 1:[[256,256]],
+ 2:[[128,256],[384,256]],
+ 3:[[256,92],[112,390],[400,390]],
+ 4:[[104,104],[408,104],[104,408],[408,408]],
+ 5:[[96,96],[416,96],[96,416],[416,416],[256,64]]};
+ return layouts[Math.max(1,Math.min(5,n))].map(p=>p.slice())}
+function newWorld(civsWanted,rules){
+  const chosen=Object.assign({},rules||{});if(civsWanted!=null)chosen.countries=civsWanted;worldRules=normalizeWorldRules(chosen);nextWorldRules=defaultWorldRules();
+  const gen=LAND_GEN[worldRules.land],forestAt=FOREST_GEN[worldRules.forest],mountainAt=MOUNTAIN_GEN[worldRules.mountains],sd=Math.random()*1000|0;
+  tl=new Uint8Array(N*N);ob=new Array(N*N).fill(null);claim=new Int8Array(N*N).fill(-1);B=[];H=[];A=[];FN=[];resGrid=new Map();chunks.clear();chunkDirtySet.clear();
+  nid=1;acc=0;tickAcc=0;ev=null;FXQ=[];
+  for(let y=0;y<N;y++)for(let x=0;x<N;x++){const d=Math.hypot(x-N/2,y-N/2)/(N*.52),e=fbm(x,y,sd)-d*d*.42,m=fbm(x,y,sd+9);tl[y*N+x]=e<gen.water?1:e<gen.sand?2:e>mountainAt?4:m>forestAt?3:hash(x,y,5)>.965?5:0}
+  // Optional organic lakes; terrain presets decide how many are attempted.
+  const lakeCount=worldRules.lakes?gen.lakes:0;for(let L=0;L<lakeCount;L++){const lx=rnd(60,N-60),ly=rnd(60,N-60),lr=rnd(5,14);
    for(let y=ly-lr-2;y<=ly+lr+2;y++)for(let x=lx-lr-2;x<=lx+lr+2;x++){if(x<2||y<2||x>=N-2||y>=N-2)continue;const i=y*N+x;
     if(Math.hypot(x-lx,y-ly)<lr*(0.65+hash(x,y,77+L)*0.55))tl[i]=1}}
-  // sprinkle starter forests/stone
-  for(let i=0;i<2600;i++){const x=rnd(0,N-1),y=rnd(0,N-1),i2=y*N+x;if(tl[i2]==0&&!ob[i2]){const r=Math.random();mk(r<.62?"tree":r<.82?"rock":r<.93?"bush":"gmine",x,y,1,-1)}}
-  // scatter extra gold mines on stone
-  const ms=[];for(let i=0;i<N*N;i++)if(tl[i]==4)ms.push(i);for(let k=0;k<5&&ms.length;k++){const i=ms.splice(rnd(0,ms.length-1),1)[0];if(!ob[i])mk("gmine",i%N,(i/N)|0,1,-1)}
-  V=[];
-  R={w:700,s:700,f:800,g:400};
+  // Natural resource nodes have their own density rule, including a true OFF setting.
+  const nodes=Math.round(2600*worldRules.resourceDensity);for(let i=0;i<nodes;i++){const x=rnd(0,N-1),y=rnd(0,N-1),i2=y*N+x;if(tl[i2]==0&&!ob[i2]){const r=Math.random();mk(r<.62?"tree":r<.82?"rock":r<.93?"bush":"gmine",x,y,1,-1)}}
+  const ms=[];for(let i=0;i<N*N;i++)if(tl[i]==4)ms.push(i);for(let k=0;k<Math.round(5*worldRules.resourceDensity)&&ms.length;k++){const i=ms.splice(rnd(0,ms.length-1),1)[0];if(!ob[i])mk("gmine",i%N,(i/N)|0,1,-1)}
+  V=[];R={w:700,s:700,f:800,g:400};
   gt=DAY*.3;wx="clear";wt=0;auto=1;spd=1;tc=0;fp=fu=0;fd=0;lastDay=0;sel=null;pend=null;PRI=0;civSel=0;
-  // build civilisations
-  civs=[];const nCiv=civsWanted||5;
+  // Build the requested 1–5 civilisations with layouts tailored to their count.
+  civs=[];const nCiv=worldRules.countries;worldStarts=worldStartLayout(nCiv);
   for(let c=0;c<nCiv;c++){
-    const def=CIVDEF[c];let[cx_,cy_]=CIV_STARTS[c];
-    // nudge start to walkable land
-    for(let t=0;t<40&&!walkClear(cx_,cy_);t++){cx_=cl(cx_+rnd(-8,8),40,N-40);cy_=cl(cy_+rnd(-8,8),40,N-40)}
+    const def=CIVDEF[c];let[cx_,cy_]=worldStarts[c];
+    for(let t=0;t<80&&!walkClear(cx_,cy_);t++){cx_=cl(cx_+rnd(-8,8),32,N-34);cy_=cl(cy_+rnd(-8,8),32,N-34)}worldStarts[c]=[cx_,cy_];
     const civ={id:c,name:def.name,title:def.title,col:def.col,dark:def.dark,sym:def.sym,perso:def.perso,leader:c<LEAD.length?LEAD[c]:pk(LEAD),leaderName:pk(LNAME),R:{w:260,s:210,f:280,g:130},rel:[],alive:true,wars:0,trades:0,founded:dayN(),kills:0,cities:1,age:0,research:0,nextExpansion:dayN(),nextBirth:gt+DAY*.18,birthDay:-1,birthsToday:0,planCursor:0};
-    for(let j=0;j<nCiv;j++)civ.rel[j]=(j==c)?100:rnd(-15,15);
-    civs.push(civ);
-    // clearing + settlement
-    for(let y=cy_-9;y<=cy_+9;y++)for(let x=cx_-9;x<=cx_+9;x++){if(x<0||y<0||x>=N||y>=N)continue;if(Math.abs(x-cx_)+Math.abs(y-cy_)<=10&&tl[y*N+x]!=1)tl[y*N+x]=0}
+    for(let j=0;j<nCiv;j++)civ.rel[j]=(j==c)?100:rnd(-15,15);civs.push(civ);
+    // Guaranteed clear settlement pad: remove hidden nodes as well as blocked terrain.
+    for(let y=cy_-9;y<=cy_+9;y++)for(let x=cx_-9;x<=cx_+9;x++){if(x<0||y<0||x>=N||y>=N||Math.abs(x-cx_)+Math.abs(y-cy_)>10)continue;const i=y*N+x,o=ob[i];if(o&&RS[o.k]){ob[i]=null;resDel(i)}tl[i]=0}
     mk("hall",cx_,cy_,1,c,true);const homes=[mk("house",cx_-3,cy_-2,1,c),mk("house",cx_+3,cy_-2,1,c),mk("house",cx_-4,cy_+2,1,c)];mk("farm",cx_-2,cy_+3,1,c);mk("well",cx_+1,cy_+2,1,c);mk("store",cx_+3,cy_+2,1,c);
-    for(let r=0;r<14;r++){const a=Math.random()*Math.PI*2,d=rnd(6,26),x=cl(cx_+Math.round(Math.cos(a)*d),2,N-3),y=cl(cy_+Math.round(Math.sin(a)*d),2,N-3);if(tl[y*N+x]==0&&!ob[y*N+x])mk("tree",x,y,1,-1)}
-    const founders=[];for(let i=0;i<12;i++){const g=i%2?"F":"M";const h=spawnH(g,rnd(16,40),cx_+rnd(-4,4),cy_+rnd(-4,4),[],c);h.job="none";founders.push(h)}
+    for(let r=0;r<Math.round(14*worldRules.resourceDensity);r++){const a=Math.random()*Math.PI*2,d=rnd(6,26),x=cl(cx_+Math.round(Math.cos(a)*d),2,N-3),y=cl(cy_+Math.round(Math.sin(a)*d),2,N-3);if(tl[y*N+x]==0&&!ob[y*N+x])mk("tree",x,y,1,-1)}
+    const founders=[];for(let i=0;i<12;i++){const g=i%2?"F":"M",h=spawnH(g,rnd(16,40),cx_+rnd(-4,4),cy_+rnd(-4,4),[],c);h.job="none";founders.push(h)}
     const children=[];for(let i=0;i<2;i++)children.push(spawnH(pk(["M","F"]),rnd(4,11),cx_+rnd(-3,3),cy_+rnd(-3,3),[],c));
     const men=founders.filter(h=>h.g=="M"),women=founders.filter(h=>h.g=="F");for(let i=0;i<Math.min(men.length,women.length);i++){const a=men[i],b=women[i];a.sp=b.id;b.sp=a.id;a.rel[b.id]=75;b.rel[a.id]=75;setHome(a,homes[i%homes.length]);setHome(b,homes[i%homes.length])}
-    children.forEach((h,i)=>setHome(h,homes[i%homes.length]));
-    const ld=spawnH("M",rnd(28,42),cx_,cy_,[],c);ld.job="builder";setHome(ld,homes[2]);civ.leaderName=ld.name;civ.leaderId=ld.id;
-    spawnA("dog",cx_+2,cy_+1);
+    children.forEach((h,i)=>setHome(h,homes[i%homes.length]));const ld=spawnH("M",rnd(28,42),cx_,cy_,[],c);ld.job="builder";setHome(ld,homes[2]);civ.leaderName=ld.name;civ.leaderId=ld.id;
+    if(worldRules.wildlife)spawnA("dog",cx_+2,cy_+1);
   }
-  claimAll();
-  // starting villagers get sensible jobs
-  H.forEach(h=>{if(h.age>=12&&h.job=="none")h.job=pickJob(h)});
-  // animals
-  for(const[t,n,r]of[["chicken",40,18],["cow",18,30],["sheep",26,34],["pig",10,18],["dog",10,20],["cat",10,20],["deer",30,120],["horse",8,40],["wolf",14,200]])for(let i=0;i<n;i++){const[x,y]=rtile(rnd(30,N-30),rnd(30,N-30),r);spawnA(t,x,y)}
-  cam.z=1.6;const f=CIV_STARTS[0];cam.x=f[0]*TS-W/2/cam.z;cam.y=f[1]*TS-HH/2/cam.z;clampCam();lastDay=dayN();mmDirty=true;hud();info();openSheet();
+  claimAll();H.forEach(h=>{if(h.age>=12&&h.job=="none")h.job=pickJob(h)});
+  if(worldRules.wildlife)for(const[t,n,r]of[["chicken",40,18],["cow",18,30],["sheep",26,34],["pig",10,18],["dog",10,20],["cat",10,20],["deer",30,120],["horse",8,40],["wolf",14,200]])for(let i=0;i<n;i++){const[x,y]=rtile(rnd(30,N-30),rnd(30,N-30),r);spawnA(t,x,y)}
+  cam.z=1.6;const f=worldStarts[0];cam.x=f[0]*TS-W/2/cam.z;cam.y=f[1]*TS-HH/2/cam.z;clampCam();lastDay=dayN();mmDirty=true;hud();info();openSheet();
 }
 function walkClear(x,y){const i=y*N+x;return tl[i]!=1&&tl[i]!=4&&tl[i]!=3&&!ob[i]}
 
@@ -624,20 +634,31 @@ function hum(h,x,y){ox=x;oy=y;const k=h.age<12,e=h.age>=45,f=h.g=="F",d=k?3:0,hc
 function tileDraw(g,tx,ty,px,py){cx=g;ox=px;oy=py;const s=seas(),r=hash(tx,ty,3),t=tl[ty*N+tx];
  if(t==1){P(0,0,17,17,"#2f6fb5");if((tx*7+ty*3+((gt*1.5)|0))%5==0)P(3,6,7,1,"#6aa6e8");if((tx+ty*5+(gt|0))%7==0)P(9,11,5,1,"#5a97da")}
  else if(t==2){P(0,0,17,17,r>.5?"#e6d48e":"#dfcb82");if(r>.85)P(5,5,2,1,"#c9b46a")}
+ else if(t==3){P(0,0,17,17,r>.5?"#245f31":"#286936");P(2,2,5,4,"#347d40");P(10,7,4,6,"#1d5129");P(5,12,3,3,"#3b8745")}
  else if(t==4){P(0,0,17,17,"#7c808a");P(2,3,12,10,"#9296a0");P(5,5,5,3,"#a8acb6");P(3,10,4,2,"#6a6e78")}
  else if(t==5){P(0,0,17,17,r>.5?"#8f6d46":"#876640");P(4,7,2,1,"#6e5030")}
  else{P(0,0,17,17,GC[s][r>.5?1:0]);if(r>.8){P(4,5,1,2,"#fff3");P(10,9,1,2,"#0002")}}
  cx=mc}
 
 /* ---------- economy helpers ---------- */
-function lackDivCost(c){for(let i=0;i<4;i++)if(R[RK[i]]<c[i])return RN[i];return""}
-function canPlace1(k,x,y){const i=y*N+x,t=tl[i];if(ob[i])return 0;for(const h of H){if(Math.abs(h.x-x)<.75&&Math.abs(h.y-y)<.75)return 0}if(k=="bridge")return t==1;if(t==1||t==3)return 0;if(k=="gmine"||k=="rock")return 1;if(t==4)return 0;if(k=="bush")return t==0;if(k=="wheat"||k=="sapling")return t==0||t==5;return 1}
-function canPlace(k,x,y){const s=szOf(k);if(x+s>N||y+s>N)return 0;for(let dy=0;dy<s;dy++)for(let dx=0;dx<s;dx++)if(!canPlace1(k,x+dx,y+dy))return 0;return 1}
+function lackDivCost(c){if(!worldRules.economy)return"";for(let i=0;i<4;i++)if(R[RK[i]]<c[i])return RN[i];return""}
+function tilePlacementProblem(k,x,y){if(x<0||y<0||x>=N||y>=N)return"outside the world";const i=y*N+x,o=ob[i],t=tl[i];if(o)return"occupied by "+(DB[o.k]?DB[o.k][0].toLowerCase():(LB[o.k]||o.k).toLowerCase());
+ if(k=="bridge")return t==1?"":"a bridge must be placed on water";
+ if(DB[k]){if(t==1)return"water needs a bridge";if(t==4)return"solid mountain rock blocks construction";return""} // raw forest is cleared automatically
+ if(t==1)return"water blocks that resource";if(t==3)return"dense forest already fills that tile";if(k=="gmine"||k=="rock")return"";if(t==4)return"mountain terrain is already occupied";
+ if(k=="bush"&&t!=0)return"berries need grass";if((k=="wheat"||k=="sapling")&&t!=0&&t!=5)return"that crop needs grass or dirt";return""}
+function canPlace1(k,x,y){return !tilePlacementProblem(k,x,y)}
+function placementProblem(k,x,y){const s=szOf(k);if(x<0||y<0||x+s>N||y+s>N)return"The full "+s+"×"+s+" footprint would leave the world";for(let dy=0;dy<s;dy++)for(let dx=0;dx<s;dx++){const why=tilePlacementProblem(k,x+dx,y+dy);if(why)return"Cannot place "+(LB[k]||k)+" there: "+why+(s>1?" (its "+s+"×"+s+" footprint must all be clear)":"")}return""}
+function canPlace(k,x,y){return !placementProblem(k,x,y)}
 function spotFree(civid,k,x,y){const s=szOf(k);if(x<2||y<2||x+s>N-2||y+s>N-2)return false;
  for(let dy=0;dy<s;dy++)for(let dx=0;dx<s;dx++){const i=(y+dy)*N+x+dx;if(ob[i])return false;const t=tl[i];if(t==1||t==3||t==4)return false;if(claim[i]!=civid&&claim[i]!=-1)return false}
  return true}
-function place(k,x,y,civ){if(DB[k]){spendDiv(k);const o=mk(k,x,y,0,civ==null?civSel:civ);claimSoon();snd(300,.08);return o}else{const o=mk(k,x,y,1,civ==null?-1:civ);claimSoon();return o}}
-function civPlace(civ,k,x,y){const cid=civ.id;if(DB[k]){const lack=takeCiv(cid,k);if(lack)return null;spendCiv(cid,k)}const o=mk(k,x,y,!DB[k],cid);claimSoon();return o}
+function prepareBuildSite(k,x,y){if(!DB[k]||k=="bridge")return;const s=szOf(k);for(let dy=0;dy<s;dy++)for(let dx=0;dx<s;dx++){const i=(y+dy)*N+x+dx;if(tl[i]==3)tileSet(i,0)}}
+function moveLifeOffFootprint(o){const s=szOf(o.k),inside=e=>Math.floor(e.x)>=o.x&&Math.floor(e.x)<o.x+s&&Math.floor(e.y)>=o.y&&Math.floor(e.y)<o.y+s;
+ for(const h of H)if(inside(h)){const q=nearestWalkable(Math.round(h.x),Math.round(h.y),7);if(q){h.x=q[0];h.y=q[1];h.path=[];h.in=false;h.th="Making way for construction"}}
+ for(const a of A)if(inside(a)){const q=nearestWalkable(Math.round(a.x),Math.round(a.y),7);if(q){a.x=a.tx=q[0];a.y=a.ty=q[1]}}}
+function place(k,x,y,civ){if(DB[k]){spendDiv(k);prepareBuildSite(k,x,y);const o=mk(k,x,y,0,civ==null?civSel:civ);moveLifeOffFootprint(o);claimSoon();snd(300,.08);return o}else{const o=mk(k,x,y,1,civ==null?-1:civ);claimSoon();return o}}
+function civPlace(civ,k,x,y){const cid=civ.id;if(DB[k]){const lack=takeCiv(cid,k);if(lack)return null;spendCiv(cid,k);prepareBuildSite(k,x,y)}const o=mk(k,x,y,!DB[k],cid);if(DB[k])moveLifeOffFootprint(o);claimSoon();return o}
 let claimQueued=0;function claimSoon(){claimQueued=10}
 function kill(o){const s=szOf(o.k);for(let dy=0;dy<s;dy++)for(let dx=0;dx<s;dx++){const j=(o.y+dy)*N+o.x+dx;if(ob[j]===o)ob[j]=null;chunkDirty(o.x+dx,o.y+dy)}if(RS[o.k])resDel(o.y*N+o.x);if(o.b){B=B.filter(b=>b!=o);o.res.forEach(i=>{const h=hid(i);if(h)h.home=null})}
  if(o.k=="hall"&&o.capital&&o.civ>=0&&civs[o.civ]){const heir=B.find(b=>b.k=="hall"&&b.civ==o.civ&&b.p>=1)||B.find(b=>b.k=="hall"&&b.civ==o.civ);
@@ -654,14 +675,14 @@ function pickJob(h){const c={};let tot=0;H.forEach(o=>{if(o!=h&&o.age>=12&&o.civ
  if(civ&&atWar(h.civ)&&(c.soldier||0)<3+civ.perso.agr/25+2*countB(h.civ,"barracks"))return"soldier";
  if((c.builder||0)<Math.max(3,Math.ceil(tot/7)))return"builder"; // builder corps grows with the city
  for(const[j,k,s]of JB)if((c[j]||0)<nb(k)*s)return j;
- if((c.woodcutter||0)<Math.max(2,Math.ceil(tot/8))+((civ&&civ.R.w<200)?1:0))return"woodcutter"; // supply lines grow with the city
- if((c.miner||0)<Math.max(2,Math.ceil(tot/9))+((civ&&civ.R.s<150)?1:0))return"miner";
- if(civ&&foodNeed(h.civ)&&nb("farm")===0)return pk(["hunter","fisher"]);
+ if(worldRules.economy&&(c.woodcutter||0)<Math.max(2,Math.ceil(tot/8))+((civ&&civ.R.w<200)?1:0))return"woodcutter"; // supply lines grow with the city
+ if(worldRules.economy&&(c.miner||0)<Math.max(2,Math.ceil(tot/9))+((civ&&civ.R.s<150)?1:0))return"miner";
+ if(worldRules.economy&&civ&&foodNeed(h.civ)&&nb("farm")===0)return pk(["hunter","fisher"]);
  if((c.hunter||0)<1)return"hunter";
  if((c.fisher||0)<1&&nearWater(h))return"fisher";
  if((c.firefighter||0)<1&&FN.length)return"firefighter";
  return"builder"}
-function foodNeed(c){const civ=civs[c];if(!civ)return false;const pop=H.filter(h=>h.civ==c).length;return civ.R.f<pop*2}
+function foodNeed(c){if(!worldRules.economy)return false;const civ=civs[c];if(!civ)return false;const pop=H.filter(h=>h.civ==c).length;return civ.R.f<pop*2}
 function nearWater(h){const x=Math.round(h.x),y=Math.round(h.y);for(const[dx,dy]of D4.concat([[1,1],[-1,-1],[1,-1],[-1,1]])){const nx=x+dx,ny=y+dy;if(nx>=0&&ny>=0&&nx<N&&ny<N&&tl[ny*N+nx]==1)return true}return false}
 function kin(a,b){return a.pa.some(p=>p==b.id||b.pa.includes(p))||b.pa.includes(a.id)}
 function xpOf(h,j){return h.xp[j]||0}
@@ -678,15 +699,15 @@ function bond(a,b){let add=2;if(a.g!=b.g&&!a.sp&&!b.sp&&a.age>=14&&b.age>=14)add
 function birth(m){const c=spawnH(pk(["M","F"]),0,m.x,m.y,[m.id,m.sp].filter(Boolean),m.civ),f=hid(m.sp);m.kids.push(c.id);if(f)f.kids.push(c.id);const o=bid(m.home);if(o&&o.res.length<bcap(o))setHome(c,o);log("A baby was born in "+civName(m.civ)+"! Welcome "+c.name);snd(880,.15,"triangle");setTimeout(()=>snd(1180,.2,"triangle"),150);return c}
 function medianRealmPop(){const p=civs.filter(c=>c.alive).map(c=>civPop(c.id)).sort((a,b)=>a-b);return p.length?p[(p.length-1)>>1]:0}
 /* Births are paced per realm rather than multiplied by its existing population. A
-   smaller realm gets a gentle catch-up boost, while no realm can run away at 4×. */
-function maybeBirth(m){const c=civs[m.civ];if(!c||!c.alive||m.g!="F"||!m.sp||m.age<16||m.age>=44||m.kids.length>=8)return false;
- const pop=civPop(m.civ),median=medianRealmPop();if(c.R.f<Math.max(30,pop*1.4)||gt<(m.birthCd||0)||gt<(c.nextBirth||0))return false;
- if(c.birthDay!==dayN()){c.birthDay=dayN();c.birthsToday=0}const quota=pop<median-2?3:2;if((c.birthsToday||0)>=quota)return false;
+   smaller realm gets a gentle catch-up boost; the world rule scales quotas/cooldowns. */
+function maybeBirth(m){const c=civs[m.civ],rate=worldRules.birthRate;if(rate<=0||!c||!c.alive||m.g!="F"||!m.sp||m.age<16||m.age>=44||m.kids.length>=8)return false;
+ const pop=civPop(m.civ),median=medianRealmPop();if((worldRules.economy&&c.R.f<Math.max(30,pop*1.4))||gt<(m.birthCd||0)||gt<(c.nextBirth||0))return false;
+ if(c.birthDay!==dayN()){c.birthDay=dayN();c.birthsToday=0}const quota=Math.max(1,Math.ceil((pop<median-2?3:2)*rate));if((c.birthsToday||0)>=quota)return false;
  const home=bid(m.home);if(!home||home.p<1||home.res.length>=bcap(home))return false;
  const halls=cityHalls(m.civ),hall=nearestCityHall(m.civ,m.x,m.y),local=hall?cityPop(hall):pop,target=pop/Math.max(1,halls.length);
  const realmBalance=cl((median+5)/(pop+5),.72,1.45),cityBalance=cl((target+2)/(local+2),.65,1.6);
- if(Math.random()>=.025*realmBalance*cityBalance)return false;
- birth(m);m.birthCd=gt+DAY*1.35;c.birthsToday=(c.birthsToday||0)+1;c.nextBirth=gt+DAY*cl(.34/realmBalance,.24,.48);return true}
+ if(Math.random()>=.025*Math.sqrt(rate)*realmBalance*cityBalance)return false;
+ birth(m);m.birthCd=gt+DAY*1.35/rate;c.birthsToday=(c.birthsToday||0)+1;c.nextBirth=gt+DAY*cl(.34/(realmBalance*rate),.08,.9);return true}
 function civName(c){return c==TRIBE?"the Wildfolk":c>=0&&civs[c]?civs[c].name:"the wilds"}
 function die(h,why){const i=H.indexOf(h);if(i<0)return;H.splice(i,1);const o=bid(h.home);if(o)o.res=o.res.filter(x=>x!=h.id);const s=hid(h.sp);if(s)s.sp=null;log(h.name+" of "+civName(h.civ)+" "+why+".");snd(110,.5,"sawtooth",.08);
  if(sel&&sel.o==h){sel=null;openSheet()}
@@ -748,7 +769,7 @@ function gather(h){const wc=h.job=="woodcutter";
  h.act="work";h.goal="work";h.th=wc?"Chopping wood":"Mining";
  if(++h.w%(wc?7:8))return;const t=h.tg,i=t.y*N+t.x,o=ob[i];h.mo+=2;gainXp(h,h.job,1);
  const lvl=lvlOf(h,h.job);
- if(wc){const amt=8+lvl;invAdd(h,"w",o?amt*.75:amt);if(o){ob[i]=null;resDel(i)}else if(tl[i]==3){tl[i]=0;h.civ>=0&&Math.random()<.6&&mk("sapling",t.x,t.y,1,-1)}}
+ if(wc){const amt=8+lvl;invAdd(h,"w",o?amt*.75:amt);if(o){ob[i]=null;resDel(i)}else if(tl[i]==3){tl[i]=0;h.civ>=0&&Math.random()<Math.min(1,.6*worldRules.resourceDensity)&&mk("sapling",t.x,t.y,1,-1)}}
  else if(o&&o.k=="gmine"){invAdd(h,"g",3+lvl)}else{const amt=5+lvl;invAdd(h,"s",o?amt*.7:amt);if(o){ob[i]=null;resDel(i)}else if(tl[i]==4)tl[i]=5}
  mmDirty=true;chunkDirty(t.x,t.y);h.tg=null}
 function okStill(h,t){const i=t.y*N+t.x,o=ob[i];return h.job=="miner"?!!(o&&(o.k=="rock"||o.k=="gmine"))||tl[i]==4:!!((o&&o.k=="tree")||tl[i]==3)}
@@ -764,14 +785,14 @@ function farmerChores(h){ // plant & harvest wheat around own farm
  const civ=civs[h.civ];if(!civ)return false;
  const seedCount=resNear(Math.round(h.x),Math.round(h.y),48,(o,i)=>o.k=="wheat",1).length;
  if(seedCount>=4)return false;
- if(civ.R.f<10)return false;
+ if(worldRules.economy&&civ.R.f<10)return false;
  const f=farms[0];
  for(let tries=0;tries<24;tries++){const x=f.x+rnd(-4,4),y=f.y+rnd(-4,4);if(x<0||y<0||x>=N||y>=N)continue;const i=y*N+x;
-  if((tl[i]==0||tl[i]==5)&&!ob[i]){civ.R.f-=2;mk("wheat",x,y,1,-1);h.th="Planted wheat";return true}}
+  if((tl[i]==0||tl[i]==5)&&!ob[i]){if(worldRules.economy)civ.R.f-=2;mk("wheat",x,y,1,-1);h.th="Planted wheat";return true}}
  return false}
 function healerCheck(h){const priests=H.filter(o=>o.civ==h.civ&&o.job=="priest"&&o.act=="work");return priests.length}
 function selfPlan(h){ // idle builders can personally keep the housing boom moving
- const civ=civs[h.civ];if(!civ||!civ.alive)return false;
+ const civ=civs[h.civ];if(worldRules.buildRate<=0||!civ||!civ.alive)return false;
  const pop=civPop(h.civ);if(housingFree(h.civ)>=Math.max(3,Math.ceil(pop*.15)))return false;
  const hall=nearestCityHall(h.civ,h.x,h.y)||civHall(h.civ);if(!hall)return false;
  const age=civ.age||0,homes=AGE_HOMES[age].filter(k=>DB[k]&&!takeCiv(h.civ,k)),k=homes.length?pk(homes):"house";if(takeCiv(h.civ,k))return false;
@@ -974,7 +995,7 @@ function ai(h){
  {const j=h.job;
   if(j=="builder"){const own=B.filter(b=>b.p<1&&b.civ==h.civ),s=nst(h,own);if(!s){if(selfPlan(h))return;h.th="Nothing to build";if(farmerChores(h))return;return wander(h)}
    const lvl=lvlOf(h,"builder");
-   if(go(h,s,"work","Building a "+DB[s.k][0].toLowerCase())==1){s.p+=(GROWTH.buildSpeed/s.need)*(1+0.35*(lvl-1))*(civHasSmith(h.civ)?1.15:1);h.mo+=.2;gainXp(h,"builder",.6);if(s.p>=1)finishSite(s,h.name)}return}
+   if(go(h,s,"work","Building a "+DB[s.k][0].toLowerCase())==1&&worldRules.buildRate>0){s.p+=(GROWTH.buildSpeed*worldRules.buildRate/s.need)*(1+0.35*(lvl-1))*(civHasSmith(h.civ)?1.15:1);h.mo+=.2;gainXp(h,"builder",.6);if(s.p>=1)finishSite(s,h.name)}return}
   if(j=="woodcutter"||j=="miner")return gather(h);
   if(j=="hunter")return hunterAI(h);
   if(j=="fisher")return fisherAI(h);
@@ -982,9 +1003,10 @@ function ai(h){
   const b=JK[j]&&nst(h,B.filter(x=>x.k==JK[j]&&x.p>=1&&(x.civ==h.civ||x.civ<0)));
   if(!b){if(j=="farmer"){h.th="Tending the fields";return wander(h)}h.job=pickJob(h);h.th="Looking for work";return wander(h)}
   if(go(h,b,"work","Working as a "+JN[j].toLowerCase())==1){h.w++;if(h.w%6==0)prod(h,b)}return}}
-function civOfFood(h){const c=civs[h.civ];return c&&c.R.f>=3}
+function civOfFood(h){if(!worldRules.economy)return true;const c=civs[h.civ];return c&&c.R.f>=3}
 function eatFromCiv(h,amt){
- if(h.inv&&h.inv.f>=amt){h.inv.f-=amt}
+ if(!worldRules.economy){/* needs are satisfied without a stockpile in resource-free worlds */}
+ else if(h.inv&&h.inv.f>=amt){h.inv.f-=amt}
  else{const c=civs[h.civ];if(c){if(c.R.f>=amt)c.R.f-=amt;else c.R.f=0;
   if(h.inv&&c.R.f>40){const take=Math.min(6,c.R.f-30);if(take>0){c.R.f-=take;h.inv.f+=take;/* pack a lunch for the road */}}}
   else R.f=Math.max(0,R.f-amt)}
@@ -1046,7 +1068,7 @@ function civFoodRate(c){return 0} // (food tracked via daily tally, see newDay)
 function nearestFriendlyMarket(c){return B.filter(b=>b.k=="market"&&b.civ!=c&&b.p>=1&&civs[c].rel[b.civ]>30)}
 function civsBuildCount(c,k){let n=0;for(const b of B)if(b.k==k&&b.civ==c)n++;return n}
 const finishedCivBuilding=(c,k)=>B.some(b=>b.k==k&&b.civ==c&&b.p>=1);
-function canCivAfford(c,k,mul){const civ=civs[c],cost=DB[k]&&DB[k][1],m=mul==null?1:mul;return !!(civ&&cost&&cost.every((v,j)=>civ.R[RK[j]]>=v*m))}
+function canCivAfford(c,k,mul){if(!worldRules.economy)return true;const civ=civs[c],cost=DB[k]&&DB[k][1],m=mul==null?1:mul;return !!(civ&&cost&&cost.every((v,j)=>civ.R[RK[j]]>=v*m))}
 function firstMissing(c,list){const age=civs[c]?civs[c].age||0:0;for(const k of list){if(!DB[k]||ageOfBudKey(k)>age)continue;if(!B.some(b=>b.k==k&&b.civ==c))return k}return null}
 function cityWorks(hall,includeSites){const hs=cityHalls(hall.civ);return B.filter(b=>b.civ==hall.civ&&b.k!="hall"&&(includeSites||b.p>=1)&&(()=>{let near=null,bd=Infinity;for(const h of hs){const d=(b.x-h.x)**2+(b.y-h.y)**2;if(d<bd){bd=d;near=h}}return near===hall})())}
 function plannedCityBeds(hall){let beds=0;for(const b of cityWorks(hall,true))if(isHouseK(b.k))beds+=bcap(b)*(b.p>=1?1:.75);return beds}
@@ -1058,7 +1080,7 @@ function repeatPool(c,age,atWarNow){const make=a=>AGE_BUILD[a].filter(k=>DB[k]&&
 /* One call starts one project. It intentionally has no finished-building or per-city
    cap; repeated calls keep filling every city until that realm actually runs short
    of materials or buildable ground. */
-function planCiv(c,preferredHall){const civ=civs[c];if(!civ||!civ.alive)return false;const pop=civPop(c),age=civ.age||0,hs=cityHalls(c);if(!hs.length)return false;
+function planCiv(c,preferredHall){const civ=civs[c];if(worldRules.buildRate<=0||!civ||!civ.alive)return false;const pop=civPop(c),age=civ.age||0,hs=cityHalls(c);if(!hs.length)return false;
  // A fresh frontier city every couple of days; there is no maximum number of halls.
  if(!preferredHall&&dayN()>=(civ.nextExpansion==null?1:civ.nextExpansion)&&pop>=10+Math.max(0,hs.length-1)*4&&canCivAfford(c,"hall")){
   const source=hs[(civ.planCursor||0)%hs.length],spot=outpostSpot(civ,source);if(spot){const site=civPlace(civ,"hall",spot.x,spot.y);if(site){civ.nextExpansion=dayN()+2;roadToward(civ,spot.x,spot.y,source);log("🧭 "+civ.name+" stakes out the future city of "+cityName(site));return true}}}
@@ -1096,8 +1118,8 @@ function roadToward(civ,tx,ty,fromHall){ // cheap streets let dense building, no
  while(guard-->0&&(x!=tx||y!=ty)){
   if(Math.abs(tx-x)>=Math.abs(ty-y)){if(x<tx)x++;else if(x>tx)x--;else if(y<ty)y++;else if(y>ty)y--}else{if(y<ty)y++;else if(y>ty)y--;else if(x<tx)x++;else if(x>tx)x--}
   const i=y*N+x,t=tl[i];if(ob[i])continue;
-  if(t==1){if(civ.R.w>=5){civ.R.w-=5;mk("bridge",x,y,1,civ.id)}else return}
-  else if(t==0||t==5||t==2){if(civ.R.s>=1){civ.R.s-=1;mk("road",x,y,1,civ.id)}else return}
+  if(t==1){if(!worldRules.economy||civ.R.w>=5){if(worldRules.economy)civ.R.w-=5;mk("bridge",x,y,1,civ.id)}else return}
+  else if(t==0||t==5||t==2){if(!worldRules.economy||civ.R.s>=1){if(worldRules.economy)civ.R.s-=1;mk("road",x,y,1,civ.id)}else return}
   else return;
  }}
 function diplomacyTick(){ // once per day
@@ -1139,7 +1161,7 @@ function warTick(){ // raid dispatch, called each game day
   if(pain.length&&Math.random()<.55){const raid=pain[rnd(0,pain.length-1)];const tgts=B.filter(b=>b.civ==foe&&b.p>=1&&b.k!="road"&&b.k!="bridge");
    if(tgts.length)raid.raidTarget=tgts[rnd(0,tgts.length-1)].id}}}
 function refitCivBuildings(c,age){let n=0;for(const b of B){if(b.civ!=c||b.p<1||REFIT_SKIP.has(b.k))continue;b.era=age;b.lvl=Math.max(b.lvl||1,age+1);const s=szOf(b.k);for(let dy=0;dy<s;dy++)for(let dx=0;dx<s;dx++)chunkDirty(b.x+dx,b.y+dy);n++}claimSoon();return n}
-function dailyLocalEconomy(c){const civ=civs[c],pop=civPop(c),age=civ.age||0,m=ev&&ev.name=="Drought"?.82:ev&&ev.name=="Bountiful"?1.18:1;
+function dailyLocalEconomy(c){if(!worldRules.economy)return;const civ=civs[c],pop=civPop(c),age=civ.age||0,m=ev&&ev.name=="Drought"?.82:ev&&ev.name=="Bountiful"?1.18:1;
  addCiv(c,"w",(20+pop*1.2+age*8)*m);addCiv(c,"s",(16+pop*.9+age*7)*m);addCiv(c,"f",(24+pop*1.5+age*10)*m);addCiv(c,"g",10+pop*.6+age*7)}
 function keepFamiliesBalanced(c){const civ=civs[c],pop=civPop(c);if(!civ||!civ.alive)return;
  const couples=H.filter(h=>h.civ==c&&h.g=="F"&&h.sp&&h.age>=16&&h.age<44).length,target=Math.max(2,Math.ceil(pop/6));
@@ -1172,7 +1194,7 @@ function tick(){PRI=0;
  A.slice().forEach(a=>aai(a));
  // taverns warm the hearts of everyone nearby
  for(const b of B){if(b.k!="tavern"||b.p<1)continue;for(const h of H){if(h.civ==b.civ&&Math.abs(h.x-b.x)<4.5&&Math.abs(h.y-b.y)<4.5){h.jy=cl(h.jy+.35,0,100)}}}
- if(++tc%2==0){for(let c=0;c<civs.length;c++){const tries=GROWTH.plansPerWave+Math.floor(civPop(c)/10)+Math.min(3,Math.max(0,cityHalls(c).length-1));for(let t2=0;t2<tries;t2++)planCiv(c)}} // repeated waves make new sites unmistakable within a day
+ if(++tc%2==0&&worldRules.buildRate>0){for(let c=0;c<civs.length;c++){const base=GROWTH.plansPerWave+Math.floor(civPop(c)/10)+Math.min(3,Math.max(0,cityHalls(c).length-1)),tries=Math.ceil(base*worldRules.buildRate);for(let t2=0;t2<tries;t2++)planCiv(c)}} // repeated waves make new sites unmistakable within a day
  const now=performance.now();if(now-lastHud>180){lastHud=now;hud();refreshSheet()}}
 function newDay(){fd=fp-fu;fp=fu=0;
  // ---- local growth economy, building perks, research and realm-wide era refits ----
@@ -1189,11 +1211,11 @@ function newDay(){fd=fp-fu;fp=fu=0;
    for(const h of H)if(h.civ==c.id)h.jy=cl(h.jy+15,0,100);
    snd(523,.25,"triangle");setTimeout(()=>snd(659,.25,"triangle"),140);setTimeout(()=>snd(784,.3,"triangle"),300);
    log(["🏛️","🚂","🚀"][c.age-1]+" "+c.name+" enters the "+a+" Age — "+refit+" buildings are refitted!");
-   for(let wave=0;wave<8;wave++)planCiv(c.id);buildCivBar()}
-  else for(let wave=0;wave<5;wave++)planCiv(c.id)}
+   for(let wave=0;wave<Math.ceil(8*worldRules.buildRate);wave++)planCiv(c.id);buildCivBar()}
+  else for(let wave=0;wave<Math.ceil(5*worldRules.buildRate);wave++)planCiv(c.id)}
  // ---- war engines roll out of the factories when the guns are roaring ----
  for(const c of civs){if(!c.alive||!atWar(c.id))continue;
-  if(c.R.g<70)continue;
+  if(worldRules.economy&&c.R.g<70)continue;
   const mine=V.filter(v=>v.civ==c.id);
   const spawnSrc=B.filter(b=>b.p>=1&&b.civ==c.id&&BMETA[b.k]&&BMETA[b.k].perk.spawn);
   for(const f of spawnSrc){let kind=BMETA[f.k].perk.spawn;
@@ -1203,13 +1225,13 @@ function newDay(){fd=fp-fu;fp=fu=0;
    if(have>=cap||Math.random()>=.6)continue;
    let sx=f.x,sy=f.y;
    if(VCFCFG[kind].dom=="sea"){const w=shoreNear(f.x,f.y,12);if(!w)continue;sx=w[0];sy=w[1]}
-   c.R.g-=70;spawnVehicle(kind,c.id,sx,sy);break}}
+   if(worldRules.economy)c.R.g-=70;spawnVehicle(kind,c.id,sx,sy);break}}
  // ---- civilian fleets: wagons & trucks haul between cities, boats fish, airliners fly ----
  for(const c of civs){if(!c.alive)continue;const mine=V.filter(v=>v.civ==c.id);
   const mkt=B.find(b=>b.p>=1&&b.civ==c.id&&(b.k=="market"||b.k=="grandmarket"));
-  if(mkt&&mine.filter(v=>v.kind=="wagon"||v.kind=="truck").length<2&&c.R.g>=18){c.R.g-=8;spawnVehicle((c.age||0)>=2?"truck":"wagon",c.id,mkt.x,mkt.y,true)}
-  if((c.age||0)>=1&&mine.filter(v=>v.kind=="boat").length<2&&c.R.w>=20){const hall=civHall(c.id);const w=hall&&shoreNear(hall.x,hall.y,18);if(w){c.R.w-=15;spawnVehicle("boat",c.id,w[0],w[1],true)}}
-  if(mine.every(v=>v.kind!="airliner")&&c.R.g>=60){const ap=B.find(b=>b.p>=1&&b.civ==c.id&&b.k=="airport");if(ap){c.R.g-=40;spawnVehicle("airliner",c.id,ap.x,ap.y,true)}}}
+  if(mkt&&mine.filter(v=>v.kind=="wagon"||v.kind=="truck").length<2&&(!worldRules.economy||c.R.g>=18)){if(worldRules.economy)c.R.g-=8;spawnVehicle((c.age||0)>=2?"truck":"wagon",c.id,mkt.x,mkt.y,true)}
+  if((c.age||0)>=1&&mine.filter(v=>v.kind=="boat").length<2&&(!worldRules.economy||c.R.w>=20)){const hall=civHall(c.id),w=hall&&shoreNear(hall.x,hall.y,18);if(w){if(worldRules.economy)c.R.w-=15;spawnVehicle("boat",c.id,w[0],w[1],true)}}
+  if(mine.every(v=>v.kind!="airliner")&&(!worldRules.economy||c.R.g>=60)){const ap=B.find(b=>b.p>=1&&b.civ==c.id&&b.k=="airport");if(ap){if(worldRules.economy)c.R.g-=40;spawnVehicle("airliner",c.id,ap.x,ap.y,true)}}}
  // the Wildfolk emerge to test the kingdoms' walls
  if(dayN()>2&&!H.some(h=>h.civ==TRIBE)&&Math.random()<.3)spawnWarband();
  // a wanderer from the wilds joins a living kingdom now and then
@@ -1222,7 +1244,7 @@ function newDay(){fd=fp-fu;fp=fu=0;
   if(adults.length>=3){c.alive=true;electLeader(c.id);log("👑 "+c.name+" rises from the ashes!")}
   else if(Math.random()<.12){
    let anchor=B.find(b=>b.k=="hall"&&b.civ==c.id)||B.find(b=>b.civ==c.id&&b.b);
-   if(!anchor&&CIV_STARTS[c.id]){const[ax,ay]=CIV_STARTS[c.id];if(walkClear(ax,ay))anchor=mk("hall",ax,ay,1,c.id,true)}
+   if(!anchor&&worldStarts[c.id]){const[ax,ay]=worldStarts[c.id];if(walkClear(ax,ay))anchor=mk("hall",ax,ay,1,c.id,true)}
    if(anchor){const n=rnd(4,7);let placed=0;
     for(let i=0;i<n;i++){const s=nearestWalkable(cl(anchor.x+rnd(-5,5),2,N-3),cl(anchor.y+rnd(-5,5),2,N-3),6);
      if(s){const h=spawnH(i%2?"F":"M",rnd(16,36),s[0],s[1],[],c.id);h.job=pickJob(h);placed++}}
@@ -1230,7 +1252,7 @@ function newDay(){fd=fp-fu;fp=fu=0;
  // world event expiry + organic festivals
  if(ev&&gt>=ev.until){log(ev.name+" passes.");ev=null}
  for(const c of civs){if(!c.alive)continue;const pop=civPop(c);
-  if(c.R.f>pop*5&&(countB(c.id,"bakery")||countB(c.id,"market"))&&Math.random()<.28){H.forEach(h=>{if(h.civ==c.id)h.jy=cl(h.jy+10,0,100)});
+  if((!worldRules.economy||c.R.f>pop*5)&&(countB(c.id,"bakery")||countB(c.id,"market"))&&Math.random()<.28){H.forEach(h=>{if(h.civ==c.id)h.jy=cl(h.jy+10,0,100)});
    // festival sparks: strangers bond thrice over their cups
    const adults=H.filter(h=>h.civ==c.id&&h.age>=14);
    for(let k=0;k<5&&adults.length>1;k++){const a=pk(adults);let b=pk(adults),guard=8;while(b===a&&guard-->0)b=pk(adults);if(b===a||a.sp===b.id||kin(a,b))continue;bond(a,b);bond(a,b);bond(a,b)}
@@ -1253,12 +1275,12 @@ function newDay(){fd=fp-fu;fp=fu=0;
   if(tier!==prev){b._tier=tier;if(prev!=="Village")log("🏙 "+cityName(b)+" rises to "+tier+"!")}}
  diplomacyTick();warTick();
  // leader liveness handled in die(); famine check
- for(let c=0;c<civs.length;c++){const civ=civs[c];if(!civ.alive)continue;const pop=civPop(c);
+ if(worldRules.economy)for(let c=0;c<civs.length;c++){const civ=civs[c];if(!civ.alive)continue;const pop=civPop(c);
   if(civ.R.f<=0&&pop>0){const victim=H.filter(h=>h.civ==c);if(victim.length&&Math.random()<.5){const v=pk(victim);v.hp-=9}}
   else civ.R.f=Math.max(0,civ.R.f-Math.ceil(pop*.55*upkeepMul(c)))} // granaries slow the daily drain
  // lichens of grass spread back on fallow dirt; forests reseed at their edges
  for(let k=0;k<140;k++){const x=rnd(0,N-1),y=rnd(0,N-1),i=y*N+x;if(tl[i]==5&&!ob[i]&&Math.random()<.6)tl[i]=0}
- for(let k=0;k<90;k++){const x=rnd(1,N-2),y=rnd(1,N-2),i=y*N+x;
+ for(let k=0;k<Math.round(90*worldRules.resourceDensity);k++){const x=rnd(1,N-2),y=rnd(1,N-2),i=y*N+x;
   if(tl[i]==0&&!ob[i]&&Math.random()<.5){
    let seed=false;for(const[dx,dy]of D4){const j=(y+dy)*N+x+dx;if(tl[j]==3||(ob[j]&&ob[j].k=="tree")){seed=true;break}}
    if(seed)mk("sapling",x,y,1,-1)}}
@@ -1354,21 +1376,21 @@ function onTap(sx,sy){const fx=(cam.x+sx/cam.z)/TS,fy=(cam.y+sy/cam.z)/TS,x=Math
 function activeCiv(){return civs[civSel]||civs[0]}
 function apply(k,x,y){const i=y*N+x;
  if(k in TT){for(let yy=y-1;yy<=y+1;yy++)for(let xx=x-1;xx<=x+1;xx++){if(xx<0||yy<0||xx>=N||yy>=N)continue;const j=yy*N+xx;if(ob[j])kill(ob[j]);tl[j]=TT[k];chunkDirty(xx,yy)}mmDirty=true;return}
- if(k=="bless"){if(R.g<30)return log("The gods demand 30 gold");const c=activeCiv();R.g-=30;H.forEach(h=>{if(h.civ==civSel){h.jy=cl(h.jy+18,0,100);h.hp=cl(h.hp+8,0,100)}});log(c.name+" is blessed by the gods!");snd(660,.3,"triangle");setTimeout(()=>snd(880,.35,"triangle"),180);return}
- if(k=="prosper"){if(R.f<40||R.g<30)return log("Needs 40 food and 30 gold");const c=activeCiv();R.f-=40;R.g-=30;c.R.f+=80;c.R.g+=40;c.R.w+=30;c.R.s+=30;log("Prosperity flows into "+c.name);snd(523,.3,"triangle");return}
+ if(k=="bless"){if(worldRules.economy&&R.g<30)return log("The gods demand 30 gold");const c=activeCiv();if(worldRules.economy)R.g-=30;H.forEach(h=>{if(h.civ==civSel){h.jy=cl(h.jy+18,0,100);h.hp=cl(h.hp+8,0,100)}});log(c.name+" is blessed by the gods!");snd(660,.3,"triangle");setTimeout(()=>snd(880,.35,"triangle"),180);return}
+ if(k=="prosper"){if(worldRules.economy&&(R.f<40||R.g<30))return log("Needs 40 food and 30 gold");const c=activeCiv();if(worldRules.economy){R.f-=40;R.g-=30}c.R.f+=80;c.R.g+=40;c.R.w+=30;c.R.s+=30;log("Prosperity flows into "+c.name);snd(523,.3,"triangle");return}
  if(k=="found"){if(civs.length>=5)return log("Five kingdoms is the limit of mortal governance");
-  if(R.g<200||R.w<150||R.s<150)return log("Founding a kingdom costs 150 wood, 150 stone, 200 gold");
+  if(worldRules.economy&&(R.g<200||R.w<150||R.s<150))return log("Founding a kingdom costs 150 wood, 150 stone, 200 gold");
   if(!walkClear(x,y))return log("Choose clear ground");
-  R.g-=200;R.w-=150;R.s-=150;
+  if(worldRules.economy){R.g-=200;R.w-=150;R.s-=150}
   const def=CIVDEF[civs.length];const civ={id:civs.length,name:def.name,title:def.title,col:def.col,dark:def.dark,sym:def.sym,perso:def.perso,leader:"Archon",leaderName:pk(LNAME),R:{w:240,s:190,f:250,g:120},rel:[],alive:true,wars:0,trades:0,founded:dayN(),kills:0,cities:1,age:0,research:0,nextExpansion:dayN()+1,nextBirth:gt+DAY*.2,birthDay:-1,birthsToday:0,planCursor:0};
   for(let j=0;j<civs.length;j++)civ.rel[j]=rnd(-10,10);for(const o of civs)o.rel[civ.id]=rnd(-10,10);civ.rel.push(100);
-  civs.push(civ);const newHall=mk("hall",x,y,1,civ.id,true);mk("house",x-2,y-1,1,civ.id);mk("farm",x+2,y-1,1,civ.id);
+  civs.push(civ);worldStarts[civ.id]=[x,y];const newHall=mk("hall",x,y,1,civ.id,true);mk("house",x-2,y-1,1,civ.id);mk("farm",x+2,y-1,1,civ.id);
   const fv=[];for(let j=0;j<6;j++)fv.push(spawnH(pk(["M","F"]),rnd(15,38),x+rnd(-3,3),y+rnd(-3,3),[],civ.id));const boss=fv.reduce((m,h)=>!m||h.age>m.age?h:m,null);civ.leaderId=boss.id;civ.leaderName=boss.name;civ.leader="Archon";
   claimAll();log("The kingdom of "+civ.name+" is founded with its capital "+newHall.city+"!");snd(392,.4,"triangle");setTimeout(()=>snd(587,.45,"triangle"),220);buildCivBar();return}
  if(k=="raid"){const c=activeCiv();if(civs.length<2)return log("No rival kingdom exists");let tgt=-1,worst=0;for(let j=0;j<civs.length;j++)if(j!=civSel&&-c.rel[j]>worst){worst=-c.rel[j];tgt=j}
   if(tgt<0)return log("No rivals remain");c.rel[tgt]=cl(c.rel[tgt]-70,-100,100);civs[tgt].rel[civSel]=c.rel[tgt];log("War is incited between "+c.name+" and "+civs[tgt].name+"!");snd(98,.6,"sawtooth",.12);return}
  if(k=="peace"){const c=activeCiv();for(let j=0;j<civs.length;j++)if(j!=civSel){c.rel[j]=cl(c.rel[j]+80,-100,100);civs[j].rel[civSel]=c.rel[j];if(c.warWith)delete c.warWith[j];if(civs[j].warWith)delete civs[j].warWith[civSel]}log("The gods decree peace for "+c.name);snd(660,.4,"triangle");return}
- if(DB[k]||RS[k]){if(!canPlace(k,x,y))return log("Cannot build there");const L=lackDiv(k);if(L)return log("Not enough divine "+L);const o=place(k,x,y,civSel);if(!o)return;return}
+ if(DB[k]||RS[k]){const why=placementProblem(k,x,y);if(why)return log(why);const L=lackDiv(k);if(L)return log("Not enough divine "+L);const o=place(k,x,y,civSel);if(!o)return;return}
  if(AN[k]){if(walk(x,y))spawnA(k,x,y);else log("Cannot place there");return}
  if(HK[k]){if(!walk(x,y))return log("Cannot place there");const g=k=="child"||k=="elder"?pk(["M","F"]):HK[k].g,h=spawnH(g,HK[k].age,x,y,[],civSel);if(h.age>=12)h.job=pickJob(h);log(h.name+" of "+civName(civSel)+" appeared");return}
  if(k=="bull"){const o=ob[i];if(o){if(o.b){const cs=o.civ>=0?civs[o.civ]:null;DB[o.k][1].forEach((v,j)=>R[RK[j]]=Math.min(capRDivine(),R[RK[j]]+v*.5*(o.p>=1?1:.5)))}kill(o)}else if(tl[i]==3){tl[i]=0;chunkDirty(x,y)}else if(tl[i]==4){tl[i]=5;chunkDirty(x,y)}mmDirty=true;return}
@@ -1390,15 +1412,15 @@ function log(m){Lg.push({m,t:performance.now()});if(Lg.length>9)Lg.shift();rende
 function renderLog(){const n=performance.now();$("log").innerHTML=Lg.filter(l=>n-l.t<14000).slice(-5).map(l=>"<div>"+l.m+"</div>").join("")}
 function hud(){const pop=H.length,jy=pop?H.reduce((s,h)=>s+h.jy,0)/pop:0,h=hour(),c=(n,col,v)=>`<i style="--c:${col}">${n} ${v}</i>`;
  buildCivBar();const act=activeCiv();
- $("hud").innerHTML=c("Wood","#c8864a",R.w|0)+c("Stone","#9aa0ac",R.s|0)+c("Food","#e0553a",R.f|0)+c("Gold","#ffd75e",R.g|0)+c("Pop","#8fd",pop)+c("Joy","#fd5",jy|0)+c("/day","#6c6",(fd>=0?"+":"")+(fd|0))+
+ $("hud").innerHTML=(worldRules.economy?c("Wood","#c8864a",R.w|0)+c("Stone","#9aa0ac",R.s|0)+c("Food","#e0553a",R.f|0)+c("Gold","#ffd75e",R.g|0):c("Resources","#8fd","OFF"))+c("Pop","#8fd",pop)+c("Joy","#fd5",jy|0)+(worldRules.economy?c("/day","#6c6",(fd>=0?"+":"")+(fd|0)):"")+
   c("Day "+(dayN()+1)+" "+SN[seas()],"#8af",String(h|0).padStart(2,"0")+":"+String((h%1)*60|0).padStart(2,"0")+(wx=="rain"?" rain":wx=="snow"?" snow":""))+(ev?c(ev.name,"#e8a33a",Math.max(1,Math.ceil((ev.until-gt)/DAY))+"d"):"");
  const mb=$("mm");mb.title=act?act.name:""}
 function buildCivBar(){const el=$("civbar");if(!el)return;el.innerHTML=civs.map((c,i)=>{const pop=civPop(i),war=atWar(i)?" ⚔":"";
- const fam=c.R.f<pop*3?" 🌾!":"";return `<button data-c="${i}" class="${i==civSel?"on":""}" style="border-color:${c.col};color:${i==civSel?"#1b1b1b":c.col};${i==civSel?"background:"+c.col:""}">${c.sym} ${c.name} · ${pop} ⌂${B.filter(b=>b.k=="hall"&&b.civ==i).length}${war}${fam}</button>`}).join("")}
+ const fam=worldRules.economy&&c.R.f<pop*3?" 🌾!":"";return `<button data-c="${i}" class="${i==civSel?"on":""}" style="border-color:${c.col};color:${i==civSel?"#1b1b1b":c.col};${i==civSel?"background:"+c.col:""}">${c.sym} ${c.name} · ${pop} ⌂${B.filter(b=>b.k=="hall"&&b.civ==i).length}${war}${fam}</button>`}).join("")}
 $("civbar").onclick=e=>{const b=e.target.closest("button");if(!b)return;const c=+b.dataset.c;
  if(c==civSel){const hall=civHall(c);if(hall){follow=null;cam.x=hall.x*TS-W/cam.z/2;cam.y=hall.y*TS-HH/cam.z/2;clampCam()}} // tap again to fly to its capital
  civSel=c;snd(600,.04);buildCivBar();hud();if(sel)openSheet()};
-function info(){$("info").textContent=pend?pend.msg:tool=="sel"?"Tap a person or building to inspect":(LB[tool]||"")+(DB[tool]?" · costs from divine stockpile":"")}
+function info(){$("info").textContent=pend?pend.msg:tool=="sel"?"Tap a person or building to inspect":(LB[tool]||"")+(DB[tool]?(worldRules.economy?" · costs from divine stockpile":" · resource costs OFF"):"")}
 const iconCache={};
 function buildBar(){
  $("tabs").innerHTML=Object.keys(CATS).map(c=>`<button data-c="${c}" class="${c==cat?"on":""}">${c}</button>`).join("");
@@ -1451,10 +1473,10 @@ $("sheet").onclick=e=>{const b=e.target.closest("button");if(!b||!sel)return;con
  else if(a=="rn"){const n=prompt("New name",o.name);if(n){o.name=n.slice(0,14);openSheet()}}
  else if(a=="kl")die(o,"was smitten by the gods")
  else if(a=="fin"){finishSite(o,"Divine hands");openSheet()}
- else if(a=="up"){const c=DB[o.k][1].map(v=>v*o.lvl);if(c.every((v,j)=>R[RK[j]]>=v)){c.forEach((v,j)=>R[RK[j]]-=v);o.lvl++;snd(660,.1);openSheet()}else log("Not enough divine resources")}
+ else if(a=="up"){const c=DB[o.k][1].map(v=>v*o.lvl);if(!worldRules.economy||c.every((v,j)=>R[RK[j]]>=v)){if(worldRules.economy)c.forEach((v,j)=>R[RK[j]]-=v);o.lvl++;snd(660,.1);openSheet()}else log("Not enough divine resources")}
  else if(a=="emp")pnd({t:"emp",b:o,msg:"Tap a person to work at this "+DB[o.k][0]})
  else if(a=="res")pnd({t:"res",b:o,msg:"Tap a person to move into this house"})
- else if(a=="rep"){if(R.w>=10){R.w-=10;o.dmg=0;openSheet()}else log("Not enough divine wood")}
+ else if(a=="rep"){if(!worldRules.economy||R.w>=10){if(worldRules.economy)R.w-=10;o.dmg=0;openSheet()}else log("Not enough divine wood")}
  else if(a=="dm"){DB[o.k][1].forEach((v,j)=>R[RK[j]]=Math.min(capRDivine(),R[RK[j]]+v*.5));kill(o);sel=null;openSheet()}};
 let lastSpd=1;
 function setSpd(s){spd=s;if(s>0)lastSpd=s;document.querySelectorAll("[data-s]").forEach(b=>b.classList.toggle("on",+b.dataset.s==s))}
@@ -1499,10 +1521,10 @@ function rleDec(s){const p=s.split("."),out=new Uint8Array(N*N);let j=0;for(let 
 function packH(h){return [h.id,h.name,h.civ,h.g,h.age,h.job,Math.round(h.hu),Math.round(h.en),Math.round(h.jy),Math.round(h.hp),Math.round(h.mo),+h.x.toFixed(2),+h.y.toFixed(2),h.home,h.sp,h.pa,h.kids,Math.round(h.sk.we),Math.round(h.sk.gr),Math.round(h.sk.br),Math.round(h.sk.so),Math.round(h.sk.fa),h.xp,h.w|0,h.inv||0,Math.round(h.birthCd||0)]}
 function unpackH(a){const h={id:a[0],name:a[1],civ:a[2],g:a[3],age:a[4],job:a[5],hu:a[6],en:a[7],jy:a[8],hp:a[9],mo:a[10],x:a[11],y:a[12],home:a[13],sp:a[14],pa:a[15]||[],kids:a[16]||[],rel:{},path:[],act:"idle",th:"Hello!",sk:{we:a[17],gr:a[18],br:a[19],so:a[20],fa:a[21]},xp:a[22]||{},w:a[23]||0,inv:a[24]||{w:0,s:0,f:0,g:0},birthCd:a[25]||0};H.push(h);return h}
 function packO(o){return [o.k,o.x,o.y,o.lvl,o.civ,o.b?1:0,o.b?+o.p.toFixed(2):0,o.b?o.res:0,o.b?o.need:0,o.dmg?Math.round(o.dmg):0,o.grow?+o.grow.toFixed(2):0,o.id,o.city||0,o.capital?1:0,o.era||0]}
-function ser(){return JSON.stringify({v:5,tl:rleEnc(tl),obs:Array.from(new Set(ob.filter(Boolean))).map(packO),Hs:H.map(packH),A,R,gt,nid,wx,wt,auto,fd,
+function ser(){return JSON.stringify({v:6,tl:rleEnc(tl),obs:Array.from(new Set(ob.filter(Boolean))).map(packO),Hs:H.map(packH),A,R,gt,nid,wx,wt,auto,fd,rules:worldRules,nextRules:nextWorldRules,starts:worldStarts,
  V:V.map(v=>[v.kind,v.civ,+v.x.toFixed(1),+v.y.toFixed(1),Math.round(v.hp)]),
  civ:civs.map(c=>({name:c.name,leader:c.leader,leaderName:c.leaderName,leaderId:c.leaderId,R:c.R,rel:c.rel,wars:c.wars,trades:c.trades,kills:c.kills,alive:c.alive,perso:c.perso,age:c.age||0,research:c.research||0,warWith:c.warWith||{},nextExpansion:c.nextExpansion,nextBirth:c.nextBirth,birthDay:c.birthDay,birthsToday:c.birthsToday||0,planCursor:c.planCursor||0,cities:c.cities||cityHalls(c.id,true).length})),civSel,ev:ev})}
-function des(s){const d=JSON.parse(s);tl=rleDec(d.tl);ob=new Array(N*N).fill(null);B=[];
+function des(s){const d=JSON.parse(s);worldRules=normalizeWorldRules(d.rules||{countries:(d.civ||[]).length||5});nextWorldRules=normalizeWorldRules(d.nextRules||defaultWorldRules());tl=rleDec(d.tl);ob=new Array(N*N).fill(null);B=[];
  let maxId=0;const seenObs=new Set();
  for(const a of d.obs){const oid=a[11]||++maxId;if(seenObs.has(oid))continue;seenObs.add(oid);const o={k:a[0],x:a[1],y:a[2],lvl:a[3]||1,civ:a[4]==null?-1:a[4],id:oid,city:a[12]||undefined,capital:!!a[13],era:a[14]||0};if(o.id>maxId)maxId=o.id;if(o.k=="hall"&&!o.city)o.city=genCityName();if(a[5]){o.b=1;o.p=a[6];o.res=a[7]||[];o.need=a[8]||1;o.dmg=a[9]||0;o._finished=o.p>=1?1:0;B.push(o)}else if(a[0]=="wheat"||a[0]=="sapling")o.grow=a[10]||0;
   const s2=szOf(o.k);for(let dy=0;dy<s2;dy++)for(let dx=0;dx<s2;dx++){if(o.x+dx>=N||o.y+dy>=N)continue;const j=(o.y+dy)*N+o.x+dx;if((dx==0&&dy==0)||!ob[j])ob[j]=o}}
@@ -1510,17 +1532,36 @@ function des(s){const d=JSON.parse(s);tl=rleDec(d.tl);ob=new Array(N*N).fill(nul
  for(const h of H){if(h.id>maxId)maxId=h.id}
  for(const a of A){a.id=++maxId}
  R=d.R;gt=d.gt;nid=Math.max(d.nid||0,maxId+1);wx=d.wx;wt=d.wt;auto=d.auto;fd=d.fd||0;fp=fu=0;civSel=d.civSel||0;
- civs=(d.civ||[]).map((c,i)=>Object.assign({id:i,title:CIVDEF[i]?CIVDEF[i].title:"",col:CIVDEF[i]?CIVDEF[i].col:"#fff",dark:CIVDEF[i]?CIVDEF[i].dark:"#333",sym:CIVDEF[i]?CIVDEF[i].sym:"⚑",age:0,research:0,nextExpansion:dayN(),nextBirth:gt+DAY*.2,birthDay:-1,birthsToday:0,planCursor:0},c));
+ civs=(d.civ||[]).map((c,i)=>Object.assign({id:i,title:CIVDEF[i]?CIVDEF[i].title:"",col:CIVDEF[i]?CIVDEF[i].col:"#fff",dark:CIVDEF[i]?CIVDEF[i].dark:"#333",sym:CIVDEF[i]?CIVDEF[i].sym:"⚑",age:0,research:0,nextExpansion:dayN(),nextBirth:gt+DAY*.2,birthDay:-1,birthsToday:0,planCursor:0},c));worldStarts=(d.starts||worldStartLayout(Math.max(1,civs.length))).map(p=>p.slice());
  for(const b of B){if(b.civ>=0&&civs[b.civ]){b.era=Math.max(b.era||0,civs[b.civ].age||0);if(b.p>=1&&!REFIT_SKIP.has(b.k))b.lvl=Math.max(b.lvl||1,(civs[b.civ].age||0)+1)}}
  V=(d.V||[]).map(a=>({id:nid++,kind:a[0],civ:a[1],x:a[2],y:a[3],hp:a[4],path:null,cd:0,repath:0,ang:0,veh:true})).filter(v=>VCFCFG[v.kind]&&civs[v.civ]);
  claim=new Int8Array(N*N).fill(-1);claimAll();resClear();lastDay=dayN();sel=null;pend=null;mmDirty=true;acc=0;tickAcc=0;ev=d.ev||null;
  chunks.clear();chunkDirtySet.clear();
  $("au").textContent="Auto "+(auto?"ON":"OFF");$("au").classList.toggle("on",!auto);buildCivBar();hud();info();openSheet()}
-function menu(){$("mb").innerHTML=`<h3>Menu</h3><div class="g"><button data-m="save">Save now</button><button data-m="load">Load</button><button data-m="asave">Autosave: ${autosave?"ON":"OFF"}</button><button data-m="down">Download save</button><button data-m="up">Import file…</button><button data-m="dip">Diplomacy</button><button data-m="oracle">Ask the Oracle</button><button data-m="restart" style="border-color:#e8543a;color:#e8543a">⟲ Restart World</button><button data-m="help">How to play</button><button data-m="close">Close</button></div><p class="mu">The world autosaves to this browser every 30s and when you leave the tab, and reloads automatically on your next visit. <b>Restart World</b> wipes the save and begins a fresh world.</p><input type="file" id="impf" accept=".json,.txt,application/json" hidden>`;
+const ruleOpt=(value,label,current)=>`<option value="${value}"${String(value)==String(current)?" selected":""}>${label}</option>`;
+function rulesSummary(r){const rates=v=>v==0?"off":v+"×",lands={balanced:"Balanced",continental:"Continental",islands:"Island chains",dry:"Dry land"},dens={0:"off",.5:"sparse",1:"normal",2:"rich"};return `${r.countries} countr${r.countries==1?"y":"ies"} · ${lands[r.land]} · resources ${dens[r.resourceDensity]} · forests ${r.forest} · mountains ${r.mountains} · lakes ${r.lakes?"on":"off"} · wildlife ${r.wildlife?"on":"off"} · births ${rates(r.birthRate)} · building ${rates(r.buildRate)} · economy ${r.economy?"on":"off"}`}
+function readWorldSettings(){return normalizeWorldRules({countries:+$("wsCountries").value,economy:$("wsEconomy").checked,resourceDensity:+$("wsResources").value,birthRate:+$("wsBirth").value,buildRate:+$("wsBuild").value,land:$("wsLand").value,forest:$("wsForest").value,mountains:$("wsMountains").value,lakes:$("wsLakes").checked,wildlife:$("wsWildlife").checked})}
+function worldSettings(){const r=nextWorldRules;
+ $("mb").innerHTML=`<h3>World Settings · Next Reset</h3><p class="mu">These rules apply once when you generate or restart. Immediately afterward this form returns to the normal defaults, while the generated world keeps the chosen rules.</p>
+ <div class="sets">
+  <div class="setrow"><label>Countries</label><select id="wsCountries">${[1,2,3,4,5].map(v=>ruleOpt(v,v,r.countries)).join("")}</select></div>
+  <div class="setrow"><label>Birth rate</label><select id="wsBirth">${[[0,"Off"],[.5,"0.5×"],[1,"Normal"],[2,"2×"],[4,"4×"]].map(v=>ruleOpt(v[0],v[1],r.birthRate)).join("")}</select></div>
+  <div class="setrow"><label>Autonomous build rate</label><select id="wsBuild">${[[0,"Off"],[.5,"0.5×"],[1,"Normal"],[2,"2×"],[4,"4×"]].map(v=>ruleOpt(v[0],v[1],r.buildRate)).join("")}</select></div>
+  <div class="setrow"><label>Natural resource nodes</label><select id="wsResources">${[[0,"Off"],[.5,"Sparse"],[1,"Normal"],[2,"Rich" ]].map(v=>ruleOpt(v[0],v[1],r.resourceDensity)).join("")}</select></div>
+  <div class="setrow"><label>Landmass style</label><select id="wsLand">${[["balanced","Balanced"],["continental","Continental"],["islands","Island chains"],["dry","Dry land"]].map(v=>ruleOpt(v[0],v[1],r.land)).join("")}</select></div>
+  <div class="setrow"><label>Forests</label><select id="wsForest">${[["off","Off"],["sparse","Sparse"],["normal","Normal"],["dense","Dense"]].map(v=>ruleOpt(v[0],v[1],r.forest)).join("")}</select></div>
+  <div class="setrow"><label>Mountains</label><select id="wsMountains">${[["off","Off"],["flat","Flat"],["normal","Normal"],["rugged","Rugged"]].map(v=>ruleOpt(v[0],v[1],r.mountains)).join("")}</select></div>
+  <div class="setrow setcheck"><label for="wsEconomy">Resource costs &amp; hunger</label><input id="wsEconomy" type="checkbox"${r.economy?" checked":""}></div>
+  <div class="setrow setcheck"><label for="wsLakes">Generate lakes</label><input id="wsLakes" type="checkbox"${r.lakes?" checked":""}></div>
+  <div class="setrow setcheck"><label for="wsWildlife">Generate wildlife</label><input id="wsWildlife" type="checkbox"${r.wildlife?" checked":""}></div>
+ </div><p><b>Current world:</b> ${rulesSummary(worldRules)}</p><p class="mu">Economy OFF removes construction/divine costs and hunger, but natural resource nodes can still be generated for scenery. Build rate controls both project starts and builder speed.</p>
+ <div class="g"><button data-m="wsSave">Use on next reset</button><button data-m="wsGenerate" style="border-color:#e8543a;color:#e8543a">Generate now</button><button data-m="wsDefault">Restore defaults</button><button data-m="backMenu">Back</button></div>`;$("modal").style.display="flex"}
+function generateConfiguredWorld(r){r=normalizeWorldRules(r);if(!confirm(`Erase the saved world and generate ${rulesSummary(r)}?`))return false;try{localStorage.removeItem(KEY)}catch(_){}follow=null;newWorld(r.countries,r);try{localStorage.setItem(KEY,ser())}catch(_){}$("modal").style.display="none";log("⟲ A configured world dawns · next-world settings returned to defaults");return true}
+function menu(){$("mb").innerHTML=`<h3>Menu</h3><div class="g"><button data-m="save">Save now</button><button data-m="load">Load</button><button data-m="asave">Autosave: ${autosave?"ON":"OFF"}</button><button data-m="down">Download save</button><button data-m="up">Import file…</button><button data-m="dip">Diplomacy</button><button data-m="settings">World Settings</button><button data-m="oracle">Ask the Oracle</button><button data-m="restart" style="border-color:#e8543a;color:#e8543a">⟲ Restart World</button><button data-m="help">How to play</button><button data-m="close">Close</button></div><p class="mu">The world autosaves to this browser every 30s and when you leave the tab. <b>World Settings</b> configures the next reset only. Pending: ${rulesSummary(nextWorldRules)}.</p><input type="file" id="impf" accept=".json,.txt,application/json" hidden>`;
  $("modal").style.display="flex"}
 function help(){$("mb").innerHTML=`<h3>You are God</h3>
 <p><b>Drag</b> to pan · <b>pinch / wheel</b> to zoom · <b>tap</b> to select or place. Pick a tab at the bottom, choose a power, then tap the map. <b>Select</b> (God tab) inspects anyone.</p>
-<p>Five kingdoms — <b style="color:#f2b84b">Aurelia</b>, <b style="color:#58c060">Verdania</b>, <b style="color:#4a9ae8">Caspia</b>, <b style="color:#e8543a">Karsk</b>, <b style="color:#a378e8">Lunarith</b> — live, build, farm, fish, hunt, trade and wage war on their own. Tap a kingdom chip (top) to see its treasury and aim your divine gifts at it.</p>
+<p>Up to five kingdoms — <b style="color:#f2b84b">Aurelia</b>, <b style="color:#58c060">Verdania</b>, <b style="color:#4a9ae8">Caspia</b>, <b style="color:#e8543a">Karsk</b>, <b style="color:#a378e8">Lunarith</b> — live, build, farm, fish, hunt, trade and wage war on their own. Tap a kingdom chip (top) to see its treasury and aim your divine gifts at it.</p>
 <p><b>Cities.</b> Every hall is a city with a name shown on the map — <b>♛</b> a capital, <b>▲</b> Town, <b>◆</b> City, <b>★</b> Metropolis — and its territory is washed in your kingdom’s colour with hard borders. Construction stakes territory immediately, every building projects much farther influence, and realms found a new frontier city every few days with <b>no city or building limit</b>. Tap a hall to read the city’s story.</p>
 <p>Humans claim jobs: farmers plant & reap wheat, foresters replant saplings, fishermen work the shore, hunters track game, smiths craft and repair, priests heal, firefighters douse blazes, soldiers and archers patrol and raid in wartime, merchants broker caravans with friendly realms, builders raise roads and bridges, and children go to school.</p>
 <p><b>Speed:</b> 0/II pauses, 1–4 map to keys 1–4, 8/16/32/100× on keys 4–7, <b>Space</b> pauses/resumes, <b>arrows</b> pan, <b>+/−</b> zoom, <b>C</b> cycles kingdoms, <b>M</b> menu, <b>Esc</b> closes. At 100× a game day passes every ~1.2 s — auto-quality will trim effects if your device needs it.</p>
@@ -1529,11 +1570,13 @@ function help(){$("mb").innerHTML=`<h3>You are God</h3>
 <p><b>Vehicles on land, sea and air.</b> Every realm runs civilian fleets: <b>trade wagons</b> (upgrading to <b>cargo trucks</b> in the Industrial age) haul goods between cities and friendly markets, <b>fishing boats</b> work the lakes for food, and <b>airliners</b> fly gold between airports. At war, the factories answer: <b>battle tanks</b> and <b>artillery</b> from tank foundries, <b>fighters and bombers</b> from air bases, and <b>warships</b> from naval docks that shell coastal cities from the water. Fighters duel enemy aircraft; rifles can't touch anything in the sky, but they shred ground and sea machines. Each age hardens discipline (+18% damage per age). Military vehicles glow <b style="color:#ff5a3a">red</b> on the minimap, trade <b style="color:#ffd75e">gold</b>.</p>
 <p><b>A living world.</b> Citizens carry real <b>packs</b> (🎒 up to 24 goods) and haul them to halls and storehouses. Large builder corps now begin several projects in each planning wave, every city is developed in turn, local economies deliver fresh materials each dawn, and duplicate era-appropriate works are unlimited. You should see a plainly denser town after only a few days. Grand works occupy a full <b>2×2 footprint</b>.</p>
 <p><b>The Wildfolk.</b> Tribal warbands (🏹) emerge from the wastes to raid the kingdoms — dark-cloaked raiders who burn buildings and battle the town guard. Soldiers intercept them; villagers flee. Battles are visible: <b>clash sparks</b> where blades meet, <b>tracer fire</b> from tanks, warships and artillery, and red raider dots on the minimap (orange = your soldiers).</p>
-<p><b>Growth.</b> Every realm receives the same two-birth daily budget, with a small catch-up allowance for the least populous. Realm and mother cooldowns stop one lucky city multiplying four times faster; new households are steered toward quieter cities. Full housing and food are still required.</p>
+<p><b>Growth.</b> At the normal world setting, every realm receives the same two-birth daily budget, with a small catch-up allowance for the least populous. The birth-rate setting scales that budget and its cooldowns (or turns births off); new households are steered toward quieter cities. Full housing and food are still required unless the resource economy is off.</p>
+<p><b>World Settings.</b> Menu ▸ World Settings configures the <i>next</i> reset: 1–5 countries, birth/build multipliers, resource economy and nodes, landmass, forests, mountains, lakes and wildlife. The one-shot form returns to defaults after generation; the new world keeps its selected rules.</p>
+<p><b>Placement.</b> Raw forest is cleared automatically under divine construction, hidden citizens move safely aside, and failed 2×2 placements now tell you exactly which part of the footprint is blocked.</p>
 <p><b>Autosave.</b> The world saves itself to this browser every 30 seconds and whenever you leave the tab, and loads automatically next visit. Use <b>Menu ▸ Restart World</b> to wipe it and begin anew, or toggle autosave off in the menu.</p>
 <p><b>Quality of life:</b> <b>WASD</b> or arrows pan · tap a selected kingdom's chip again to fly to its capital · <b>📍 Follow</b> on any citizen locks the camera to them (drag to stop) · vehicles appear on the minimap.</p>
 <p><b>New:</b> Barracks (war training, +12% damage each, up to +36%), Granary (+250 food storage and less daily upkeep each), Tavern (nearby subjects are happier). World events strike — summer <b>droughts</b> wither wheat, spring <b>bountiful harvests</b> overflow, and well-fed civs with bakeries and markets throw <b>harvest festivals</b>.</p>
-<p>Your <b>divine stockpile</b> (top-left) feeds your powers and refills slowly each day; each kingdom keeps its own treasury — feed them with <b>Prosper</b>, strengthen them with <b>Bless</b>. Found a new house with <b>Found Civ</b> (max five), or stoke wars with <b>Incite War</b>.</p>
+<p>Your <b>divine stockpile</b> (top-left) feeds your powers and refills slowly each day; each kingdom keeps its own treasury — feed them with <b>Prosper</b>, strengthen them with <b>Bless</b>. If the resource economy is disabled, these costs and hunger are ignored. Found a new house with <b>Found Civ</b> (max five), or stoke wars with <b>Incite War</b>.</p>
 <p>New construction sites need builders — keep a few jobless adults around. Fire spreads: keep firefighters near forests, or bring rain. Disease, famine and wolves all cull the flock.</p>
 <div class="g"><button data-m="close">Close</button></div>`;$("modal").style.display="flex"}
 function diplomacy(){const rows=[];for(let a=0;a<civs.length;a++)for(let b=a+1;b<civs.length;b++){const A_=civs[a],B_=civs[b];const v=A_.rel[b],col=v<-45?"#e8543a":v<10?"#e8a33a":v<40?"#d8d84a":"#58c060";const tag=v<-45?"⚔ WAR":v<10?"Tension":v<40?"Wary":"Peace";
@@ -1541,7 +1584,7 @@ function diplomacy(){const rows=[];for(let a=0;a<civs.length;a++)for(let b=a+1;b
  const cards=civs.map(c=>{const pop=civPop(c),mil=H.filter(h=>h.civ==c.id&&(h.job=="soldier"||h.job=="archer")).length,bk=c.R,lead=c.leader+" "+c.leaderName;
   const age=c.age||0,rp=c.research||0,need=age<3?AGE_RP[age]:null,prev=age>0?AGE_RP[age-1]:0,prog=need?Math.round(100*(rp-prev)/(need-prev)):100;
   return `<div style="border:1px solid ${c.col}55;border-left:4px solid ${c.col};border-radius:8px;padding:6px 8px;margin:4px 0"><b style="color:${c.col}">${c.sym} ${c.name}</b> <span class="mu">· ${c.title}</span><br><span class="mu">${lead} · ${pop} souls · ${mil} under arms · ${c.trades} trades · ${c.wars} wars · ${c.kills} kills · ${civsBuildCount(c.id,"hall")} hall${civsBuildCount(c.id,"hall")>1?"s":""}</span><br>Age ${ROMAN[age]} · ${AGES[age]} <i style="display:inline-block;vertical-align:middle;width:90px;height:6px;background:#0006;border-radius:3px;overflow:hidden;margin:0 4px"><i style="display:block;height:6px;width:${prog}%;background:${c.col}"></i></i> <span class="mu">${age<3?rp+" / "+need+" knowhow":"enlightened"}</span><br>Treasury — wood ${bk.w|0} · stone ${bk.s|0} · food ${bk.f|0} · gold ${bk.g|0}</div>`}).join("");
- $("mb").innerHTML=`<h3>The Five Kingdoms</h3>${cards}<h3 style="margin-top:10px">Diplomacy</h3><p class="mu">Marriages across kingdoms (+12), trade (+2/caravan) and war exhaustion heal wounds; greed, aggression and border friction widen them.</p>`+rows.join("")+
+ $("mb").innerHTML=`<h3>The Kingdoms</h3>${cards}<h3 style="margin-top:10px">Diplomacy</h3><p class="mu">Marriages across kingdoms (+12), trade (+2/caravan) and war exhaustion heal wounds; greed, aggression and border friction widen them.</p>`+rows.join("")+
  `<div class="g"><button data-m="close">Close</button></div>`;$("modal").style.display="flex"}
 function oracle(){$("mb").innerHTML=`<h3>The Oracle</h3>
 <p class="mu">A free, anonymous, keyless language model (Pollinations.ai, OpenAI-compatible) — no download, no account, no key. It needs the internet and is rate-limited (~1 request / 15s); when offline it answers nothing. The game's kingdoms do <b>not</b> use it — they run on built-in utility AI so they think at 60&nbsp;fps for free.</p>
@@ -1563,9 +1606,14 @@ $("mb").onclick=e=>{const b=e.target.closest("button");if(!b)return;const m=b.da
   else if(m=="down"){const blob=new Blob([ser()],{type:"application/json"}),a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="pixel-gods-save.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
   else if(m=="up"){const f=$("impf");f.onchange=()=>{const file=f.files[0];if(!file)return;const r=new FileReader();r.onload=()=>{try{des(String(r.result));$("modal").style.display="none";log("Save imported")}catch(err){log("Import failed: "+(err.message||err))}};r.readAsText(file)};f.click()}
   else if(m=="dip")diplomacy()
+  else if(m=="settings")worldSettings()
+  else if(m=="wsSave"){nextWorldRules=readWorldSettings();try{localStorage.setItem(KEY,ser())}catch(_){}log("Next reset configured: "+rulesSummary(nextWorldRules));menu()}
+  else if(m=="wsGenerate")generateConfiguredWorld(readWorldSettings())
+  else if(m=="wsDefault"){nextWorldRules=defaultWorldRules();try{localStorage.setItem(KEY,ser())}catch(_){}worldSettings()}
+  else if(m=="backMenu")menu()
   else if(m=="oracle")oracle()
   else if(m=="asave"){autosave=autosave?0:1;log("Autosave "+(autosave?"enabled":"disabled"));menu()}
-  else if(m=="restart"){if(confirm("Erase the saved world and start a brand new one with five fresh kingdoms?")){try{localStorage.removeItem(KEY)}catch(_){}follow=null;newWorld(5);try{localStorage.setItem(KEY,ser())}catch(_){}$("modal").style.display="none";log("⟲ A new world dawns")}}
+  else if(m=="restart")generateConfiguredWorld(nextWorldRules)
   else if(m=="help")help()}catch(err){log("That did not work: "+(err.message||err))}};
 /* autosave: every 30s of real time, and whenever the tab is hidden */
 setInterval(()=>{if(autosave&&civs){try{localStorage.setItem(KEY,ser())}catch(_){}}},30000);
