@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<title>Pixel Gods — Growth Update (512²)</title>
+<title>Pixel Gods — Living World (512²)</title>
 <link rel="icon" href="data:,">
 <style>
 :root{color-scheme:dark;--bg:#0d1117;--pn:rgba(18,22,34,.94);--bd:#3a4260;--ac:#f2b84b;--tx:#eef1ff;--mu:#9aa3c4;--hh:90px}
@@ -40,6 +40,13 @@ p{margin:6px 0}.mu{color:var(--mu)}
 @media (max-width:500px){.sets{grid-template-columns:1fr}}
 @media (max-height:520px){#items button{height:54px}#items button span{display:none}#info{min-height:16px}}
 @media (max-width:560px){#hud i{font-size:10px}#mm{width:88px;height:88px}}
+button{touch-action:manipulation;cursor:pointer}button *{pointer-events:none}
+#top button{min-height:40px}#civbar button{min-height:40px;font-size:11px;padding:0 10px}
+#spd{flex-wrap:wrap}#spd button{flex:1 0 42px;min-height:40px}#tabs button{min-height:44px}
+#fab{position:fixed;right:6px;top:calc(var(--hh) + 118px);z-index:2;display:flex;flex-direction:column;gap:6px}#fab button{width:52px;height:48px;font-size:11px;padding:0;background:#2b3350ee}
+#tip{position:fixed;z-index:4;pointer-events:none;background:#121622ee;border:1px solid var(--bd);border-radius:6px;padding:3px 7px;font-size:11px;display:none;max-width:260px}
+.pl{display:block;width:100%;text-align:left;margin:3px 0;padding:6px 10px;min-height:48px}.pl small{color:var(--mu)}#pls{max-height:50vh;overflow:auto;touch-action:pan-y}
+@media (max-width:560px){#fab{top:calc(var(--hh) + 102px)}}
 </style></head><body>
 <canvas id="cv"></canvas>
 <div id="top">
@@ -50,7 +57,7 @@ p{margin:6px 0}.mu{color:var(--mu)}
     <button id="au">Auto ON</button><button id="mu">Sound</button><button id="mn">Menu</button>
   </div>
 </div>
-<canvas id="mm" width="128" height="128"></canvas><div id="log"></div>
+<canvas id="mm" width="128" height="128"></canvas><div id="log"></div><div id="fab"><button id="fHome">Home</button><button id="fPpl">Folk</button><button id="fFix">Free</button><button id="fUndo" hidden>Undo</button></div>
 <div id="bot"><div id="info"></div><div id="tabs"></div><div id="items"></div></div>
 <div id="sheet"><div id="sh"></div><div id="ss"></div></div>
 <div id="modal"><div class="box" id="mb"></div></div>
@@ -267,10 +274,10 @@ const AGE_FOOD=[["farm","mill","orchard"],["windmill","winery","orchard"],["stea
 const TT={grass:0,water:1,sand:2,forest:3,stone:4,dirt:5};
 const HK={adM:{g:"M",age:25},adF:{g:"F",age:25},child:{g:"M",age:6},elder:{g:"F",age:55}};
 const AN={chicken:["#fff","#fff","#f90"],cow:["#f4f4f4","#f4f4f4","#333"],sheep:["#e8e8e8","#333","#333"],pig:["#f0a0a8","#f0a0a8","#c47078"],dog:["#a0703a","#a0703a","#6a4a22"],cat:["#e8903a","#e8903a","#b86a22"],wolf:["#8a8e9a","#8a8e9a","#555"],deer:["#b98a52","#b98a52","#7a5a32"],horse:["#6a4226","#6a4226","#3a2412"]};
-const LB={grass:"Grass",water:"Water",sand:"Sand",forest:"Forest",stone:"Stone",dirt:"Dirt",tree:"Tree",rock:"Rock",bush:"Berries",wheat:"Wheat",gmine:"Gold Mine",sapling:"Sapling",chicken:"Chicken",cow:"Cow",sheep:"Sheep",pig:"Pig",dog:"Dog",cat:"Cat",wolf:"Wolf",deer:"Deer",horse:"Horse",adM:"Man",adF:"Woman",child:"Child",elder:"Elder",sel:"Select",bull:"Bulldoze",light:"Lightning",rain:"Rain",food:"Divine Food",bless:"Bless Civ",prosper:"Prosper Civ",found:"Found Civ",raid:"Incite War",peace:"Grant Peace"};
+const LB={grass:"Grass",water:"Water",sand:"Sand",forest:"Forest",stone:"Stone",dirt:"Dirt",tree:"Tree",rock:"Rock",bush:"Berries",wheat:"Wheat",gmine:"Gold Mine",sapling:"Sapling",chicken:"Chicken",cow:"Cow",sheep:"Sheep",pig:"Pig",dog:"Dog",cat:"Cat",wolf:"Wolf",deer:"Deer",horse:"Horse",adM:"Man",adF:"Woman",child:"Child",elder:"Elder",sel:"Select",bull:"Bulldoze",demo:"Clear→Path",light:"Lightning",rain:"Rain",food:"Divine Food",bless:"Bless Civ",prosper:"Prosper Civ",found:"Found Civ",raid:"Incite War",peace:"Grant Peace"};
 for(const k in DB)LB[k]=DB[k][0];
 const AGE_BUILD=[[],[],[],[]];for(const k of Object.keys(DB)){const a=BMETA[k]?BMETA[k].age:0;AGE_BUILD[a].push(k)}
-const CATS={Land:["grass","water","sand","forest","stone","dirt"],"Age I":AGE_BUILD[0],"Age II":AGE_BUILD[1],"Age III":AGE_BUILD[2],"Age IV":AGE_BUILD[3],Res:["tree","rock","bush","wheat","gmine","sapling"],Nature:Object.keys(AN),People:Object.keys(HK),God:["sel","bull","light","rain","food","bless","prosper","found","raid","peace"]};
+const CATS={Land:["grass","water","sand","forest","stone","dirt"],"Age I":AGE_BUILD[0],"Age II":AGE_BUILD[1],"Age III":AGE_BUILD[2],"Age IV":AGE_BUILD[3],Res:["tree","rock","bush","wheat","gmine","sapling"],Nature:Object.keys(AN),People:Object.keys(HK),God:["sel","bull","demo","light","rain","food","bless","prosper","found","raid","peace"]};
 const JK={farmer:"farm",baker:"bakery",smith:"smith",merchant:"market",teacher:"school",priest:"church"},KJ={};for(const j in JK)KJ[JK[j]]=j;
 const JB=[["farmer","farm",2],["baker","bakery",1],["smith","smith",1],["merchant","market",1],["teacher","school",1],["priest","church"]];
 const JN={farmer:"Farmer",baker:"Baker",smith:"Blacksmith",merchant:"Merchant",builder:"Builder",woodcutter:"Woodcutter",miner:"Miner",hunter:"Hunter",fisher:"Fisher",teacher:"Teacher",priest:"Priest",soldier:"Soldier",archer:"Archer",firefighter:"Firefighter",raider:"Wildfolk Raider",child:"Child",none:"Jobless"};
@@ -297,7 +304,7 @@ const LEAD=["King","Queen","Warlord","Archon","High Speaker"];
 
 /* ---------- state ---------- */
 let tl,ob,claim,B,H,A,FN,R,civs,gt,nid,wx,wt,auto,spd,tc,fp,fu,fd,lastDay,sel=null,pend=null,tool="Age I",cat="Age I",bolt=null,fl=0,mute=0,Lg=[],PRI=0,civSel=0,mmDirty=true,ev=null,V=[],follow=null,autosave=1,worldStarts=[];
-const cam={x:0,y:0,z:2};
+const cam={x:0,y:0,z:2};let autoClear=1,lastDemo=null;
 const rnd=(a,b)=>a+Math.floor(Math.random()*(b-a+1)),pk=a=>a[rnd(0,a.length-1)],cl=(v,a,b)=>Math.max(a,Math.min(b,v));
 const hour=()=>(gt%DAY)/DAY*24,dayN=()=>Math.floor(gt/DAY),seas=()=>Math.floor(dayN()/5)%4,lite=()=>cl(Math.cos((hour()-13)*Math.PI/12)+.35,0,1);
 const bid=id=>B.find(b=>b.id==id),hid=id=>H.find(h=>h.id==id),capH=o=>4+2*(o.lvl||1);
@@ -725,7 +732,7 @@ function electLeader(c){const civ=civs[c];const adults=H.filter(h=>h.civ==c&&h.a
    Scores are shaped by needs, time, personality (work ethic/greed/bravery/
    sociability/faith), skills and the civ's situation (war, famine).        */
 function near(h,o){return Math.abs(h.x-o.x)<=1.5&&Math.abs(h.y-o.y)<=1.5}
-function go(h,o,act,th,budget){if(near(h,o)){h.act=act;h.th=th;return 1}const p=findPath(Math.round(h.x),Math.round(h.y),o.x==null?o.tx:o.x,o.y==null?o.ty:o.y,budget||1200);if(p&&p.length){h.path=p;h.act="walk";h.goal=act;h.th=th;return 0}h.act="idle";h.pathCd=gt+3;h.th="I can’t get there";return -1}
+function go(h,o,act,th,budget){if(near(h,o)){h.act=act;h.th=th;return 1}const p=findPath(Math.round(h.x),Math.round(h.y),o.x==null?o.tx:o.x,o.y==null?o.ty:o.y,budget||1200);if(p&&p.length){h.path=p;h.act="walk";h.goal=act;h.th=th;h.stk=0;return 0}h.act="idle";h.pathCd=gt+3;h.th="I can’t get there";h.stk=(h.stk||0)+1;if(h.stk>=2)unblock(h,o.x==null?o.tx:o.x,o.y==null?o.ty:o.y);return -1}
 function wander(h){h.act="idle";if(h.th=="Hello!"||Math.random()<.2)h.th="Strolling around";if(Math.random()<.35){const r=6+((h.sk.so/100)*6|0);const x=Math.round(h.x)+rnd(-r,r),y=Math.round(h.y)+rnd(-r,r);if(walk(x,y)){const p=findPath(Math.round(h.x),Math.round(h.y),x,y,300);if(p&&p.length<14){h.path=p;h.act="walk";h.goal="idle"}}}}
 function nearestEnemy(h,r){let m=null,md=r;for(const o of H){if(o===h||o.civ==h.civ)continue;
  if(o.civ==TRIBE){/* raiders threaten everyone */}
@@ -1191,7 +1198,7 @@ let rr=0;
 function tick(){PRI=0;
  // round-robin: think about half the humans each tick (halves pathfinding load)
  const step=Math.max(1,H.length>>1);for(let i=0;i<step;i++){const h=H[(rr+i)%H.length];if(h)ai(h)}rr=(rr+step)%Math.max(1,H.length);
- A.slice().forEach(a=>aai(a));
+ A.slice().forEach(a=>aai(a));if(tc%8==0)for(const h of H)watchStuck(h);
  // taverns warm the hearts of everyone nearby
  for(const b of B){if(b.k!="tavern"||b.p<1)continue;for(const h of H){if(h.civ==b.civ&&Math.abs(h.x-b.x)<4.5&&Math.abs(h.y-b.y)<4.5){h.jy=cl(h.jy+.35,0,100)}}}
  if(++tc%2==0&&worldRules.buildRate>0){for(let c=0;c<civs.length;c++){const base=GROWTH.plansPerWave+Math.floor(civPop(c)/10)+Math.min(3,Math.max(0,cityHalls(c).length-1)),tries=Math.ceil(base*worldRules.buildRate);for(let t2=0;t2<tries;t2++)planCiv(c)}} // repeated waves make new sites unmistakable within a day
@@ -1368,13 +1375,14 @@ $("mm").addEventListener("pointermove",e=>{if(mmDrag)mmGo(e)});
 $("mm").addEventListener("pointerup",()=>mmDrag=false);$("mm").addEventListener("pointercancel",()=>mmDrag=false);
 
 /* ---------- taps: select / place / god powers / pending commands ---------- */
-const nstH=(fx,fy,r)=>{let m=null,md=r||1.2;for(const h of H){const d=Math.hypot(h.x+.5-fx,h.y+.5-fy);if(d<md){md=d;m=h}}return m};
+const nstH=(fx,fy,r)=>{let m=null,md=r||Math.max(1.2,26/(TS*cam.z));for(const h of H){const d=Math.hypot(h.x+.5-fx,h.y+.5-fy);if(d<md){md=d;m=h}}return m};
 function onTap(sx,sy){const fx=(cam.x+sx/cam.z)/TS,fy=(cam.y+sy/cam.z)/TS,x=Math.floor(fx),y=Math.floor(fy);if(x<0||y<0||x>=N||y>=N)return;
  if(pend)return doPend(x,y,fx,fy);
- if(tool=="sel"){const h=nstH(fx,fy),o=ob[y*N+x];if(h)sel={t:"h",o:h};else if(o&&o.b)sel={t:"b",o};else sel=null;snd(500,.04);return openSheet()}
+ if(tool=="sel"){const h=nstH(fx,fy),o=ob[y*N+x];if(h)sel={t:"h",o:h};else if(o&&o.b)sel={t:"b",o};else{const rb=22/(TS*cam.z),nb=B.find(b=>Math.hypot(b.x+szOf(b.k)/2-fx,b.y+szOf(b.k)/2-fy)<rb+szOf(b.k)/2);sel=nb?{t:"b",o:nb}:null};snd(500,.04);return openSheet()}
  apply(tool,x,y);snd(500,.04)}
 function activeCiv(){return civs[civSel]||civs[0]}
 function apply(k,x,y){const i=y*N+x;
+ if(k=="demo"){const o=ob[i];if(o&&o.b&&o.k!="road"){if(o.k=="hall"&&!confirm("Demolish this Town Hall?"))return;toPath(o,1);log("Cleared: path laid in its place");snd(200,.1,"sawtooth")}else if(o&&RS[o.k]){kill(o);mk("road",x,y,1,civSel)}else if(!o&&(tl[i]==3||tl[i]==4)){tileSet(i,tl[i]==3?0:5);mk("road",x,y,1,civSel)}else if(!o&&tl[i]==1)mk("bridge",x,y,1,civSel);return}
  if(k in TT){for(let yy=y-1;yy<=y+1;yy++)for(let xx=x-1;xx<=x+1;xx++){if(xx<0||yy<0||xx>=N||yy>=N)continue;const j=yy*N+xx;if(ob[j])kill(ob[j]);tl[j]=TT[k];chunkDirty(xx,yy)}mmDirty=true;return}
  if(k=="bless"){if(worldRules.economy&&R.g<30)return log("The gods demand 30 gold");const c=activeCiv();if(worldRules.economy)R.g-=30;H.forEach(h=>{if(h.civ==civSel){h.jy=cl(h.jy+18,0,100);h.hp=cl(h.hp+8,0,100)}});log(c.name+" is blessed by the gods!");snd(660,.3,"triangle");setTimeout(()=>snd(880,.35,"triangle"),180);return}
  if(k=="prosper"){if(worldRules.economy&&(R.f<40||R.g<30))return log("Needs 40 food and 30 gold");const c=activeCiv();if(worldRules.economy){R.f-=40;R.g-=30}c.R.f+=80;c.R.g+=40;c.R.w+=30;c.R.s+=30;log("Prosperity flows into "+c.name);snd(523,.3,"triangle");return}
@@ -1457,7 +1465,7 @@ function openSheet(){const s=sel,sh=$("sheet");if(!s||pend){sh.classList.remove(
  <div class="g" id="jl" hidden>${Object.keys(JN).filter(j=>j!="child"&&j!="none").map(j=>`<button data-a="sj" data-v="${j}">${JN[j]}</button>`).join("")}</div>`}
  else{const d=DB[o.k],c=d[1].map(v=>v*o.lvl),up=o.p>=1&&o.lvl<3&&c.some(v=>v),ci=c.map((v,i)=>v?v+" "+RN[i][0]:"").filter(Boolean).join(" ");
   $("sh").innerHTML=`<div class="hd"><b>${d[0]}${o.lvl>1?" Lv"+o.lvl:""}</b><span>${o.p<1?"Construction site":"Building"}</span><button data-a="x">✕</button></div>
- <div class="g">${o.p<1?'<button data-a="fin">Finish now</button>':""}${up?`<button data-a="up">Upgrade (${ci})</button>`:""}${KJ[o.k]&&o.p>=1?'<button data-a="emp">Assign Worker</button>':""}${isHouseK(o.k)&&o.p>=1?'<button data-a="res">Add Resident</button>':""}${o.dmg>0?'<button data-a="rep">Repair (10 wood)</button>':""}<button data-a="dm">Demolish</button></div>`}
+ <div class="g">${o.p<1?'<button data-a="fin">Finish now</button>':""}${up?`<button data-a="up">Upgrade (${ci})</button>`:""}${KJ[o.k]&&o.p>=1?'<button data-a="emp">Assign Worker</button>':""}${isHouseK(o.k)&&o.p>=1?'<button data-a="res">Add Resident</button>':""}${o.dmg>0?'<button data-a="rep">Repair (10 wood)</button>':""}<button data-a="dp">Demolish → Path</button><button data-a="dm">Demolish</button></div>`}
  refreshSheet();sh.classList.add("open")}
 function refreshSheet(){if(!sel||pend)return;$("ss").innerHTML=sel.t=="h"?hStats(sel.o):bStats(sel.o)}
 $("sheet").onclick=e=>{const b=e.target.closest("button");if(!b||!sel)return;const a=b.dataset.a,o=sel.o;snd(600,.04);
@@ -1477,6 +1485,7 @@ $("sheet").onclick=e=>{const b=e.target.closest("button");if(!b||!sel)return;con
  else if(a=="emp")pnd({t:"emp",b:o,msg:"Tap a person to work at this "+DB[o.k][0]})
  else if(a=="res")pnd({t:"res",b:o,msg:"Tap a person to move into this house"})
  else if(a=="rep"){if(!worldRules.economy||R.w>=10){if(worldRules.economy)R.w-=10;o.dmg=0;openSheet()}else log("Not enough divine wood")}
+ else if(a=="dp"){if(o.k=="hall"&&!confirm("Demolish this Town Hall?"))return;toPath(o,1);sel=null;openSheet();log("Cleared: path laid in its place")}
  else if(a=="dm"){DB[o.k][1].forEach((v,j)=>R[RK[j]]=Math.min(capRDivine(),R[RK[j]]+v*.5));kill(o);sel=null;openSheet()}};
 let lastSpd=1;
 function setSpd(s){spd=s;if(s>0)lastSpd=s;document.querySelectorAll("[data-s]").forEach(b=>b.classList.toggle("on",+b.dataset.s==s))}
@@ -1493,6 +1502,61 @@ addEventListener("keydown",e=>{if(/INPUT|TEXTAREA/.test((e.target&&e.target.tagN
  else if(k=="c"||k=="C"){civSel=(civSel+1)%civs.length;buildCivBar();hud()}
  else if(k=="m"||k=="M")menu();
  else if(k=="Escape"){$("modal").style.display="none";$("sheet").classList.remove("open")}});
+
+
+/* ---------- living-world additions: unsticking, demolish-to-path, finder, tooltip ---------- */
+function toPath(o,refund){const s=szOf(o.k),x0=o.x,y0=o.y;
+ if(refund&&o.b&&DB[o.k])DB[o.k][1].forEach((v,j)=>R[RK[j]]=Math.min(capRDivine(),R[RK[j]]+v*.5));
+ lastDemo={k:o.k,x:x0,y:y0,civ:o.civ,lvl:o.lvl};kill(o);
+ for(let dy=0;dy<s;dy++)for(let dx=0;dx<s;dx++){const i=(y0+dy)*N+x0+dx;if(!ob[i]&&tl[i]!=1&&tl[i]!=3&&tl[i]!=4)mk("road",x0+dx,y0+dy,1,o.civ)}
+ claimSoon();mmDirty=true;$("fUndo").hidden=false}
+function undoDemo(){const d=lastDemo;if(!d)return;const s=szOf(d.k);
+ for(let dy=0;dy<s;dy++)for(let dx=0;dx<s;dx++){const o=ob[(d.y+dy)*N+d.x+dx];if(o&&o.k=="road")kill(o)}
+ const o=mk(d.k,d.x,d.y,1,d.civ);o.lvl=d.lvl;claimSoon();lastDemo=null;$("fUndo").hidden=true;log("Building restored")}
+function pocket(h){ // boxed in? open the cheapest wall
+ const sx=Math.round(h.x),sy=Math.round(h.y),seen=new Set([sy*N+sx]),q=[[sx,sy]],walls=[];
+ for(let i=0;i<q.length&&q.length<160;i++){const[x,y]=q[i];for(const[dx,dy]of D4){const nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=N||ny>=N)continue;const j=ny*N+nx;if(seen.has(j))continue;seen.add(j);if(walk(nx,ny))q.push([nx,ny]);else walls.push(j)}}
+ if(q.length>=160)return false;
+ const w=k=>k=="fence"?0:isHouseK(k)?2:1;
+ const c=walls.map(j=>ob[j]).filter(o=>o&&o.b&&o.k!="hall"&&o.k!="road"&&(o.civ==h.civ||o.civ<0)).sort((a,b)=>w(a.k)-w(b.k))[0];
+ if(c){toPath(c);log(h.name+" was boxed in: a "+DB[c.k][0].toLowerCase()+" became a path");return true}
+ const f=walls.find(j=>tl[j]==3||tl[j]==4);if(f!=null){tileSet(f,tl[f]==3?0:5);return true}return false}
+function unblock(h,tx,ty){if(!autoClear||(h.ubCd||0)>gt)return false;h.ubCd=gt+15;
+ if(pocket(h)){h.stk=0;h.pathCd=0;return true}
+ if(tx==null||findPath(Math.round(h.x),Math.round(h.y),tx,ty,9000))return false;
+ const x0=Math.round(h.x),y0=Math.round(h.y),n=Math.max(Math.abs(tx-x0),Math.abs(ty-y0));let fixed=0;
+ for(let st=1;st<=n&&fixed<3;st++){const x=Math.round(x0+(tx-x0)*st/n),y=Math.round(y0+(ty-y0)*st/n);if(x==tx&&y==ty)break;if(walk(x,y))continue;const i=y*N+x,o=ob[i],t=tl[i];
+  if(o){if(o.b&&o.k!="hall"&&(o.civ==h.civ||o.civ<0)){toPath(o);fixed++}else if(RS[o.k]){kill(o);fixed++}}
+  else if(t==3||t==4){tileSet(i,t==3?0:5);fixed++}else if(t==1){mk("bridge",x,y,1,h.civ);fixed++}}
+ if(fixed){h.stk=0;h.pathCd=0;log(h.name+" cleared the way ("+fixed+" tile"+(fixed>1?"s":"")+")")}return fixed>0}
+function watchStuck(h){if(h.civ==TRIBE||h.act!="walk"||!h.path.length){h.nm=0;return}
+ const d=Math.hypot(h.x-(h.lx==null?h.x:h.lx),h.y-(h.ly==null?h.y:h.ly));h.lx=h.x;h.ly=h.y;
+ if(d>=.2){h.nm=0;return}
+ if(++h.nm>=3){h.nm=0;h.path=[];h.stk=(h.stk||0)+1;h.th="Stuck, finding a way out";const x=Math.round(h.x),y=Math.round(h.y);
+  if(!walk(x,y)){const a=nearestWalkable(x,y,6);if(a){h.x=a[0];h.y=a[1]}}else if(h.stk>=2)unblock(h)}}
+function freeAll(){let n=0;for(const h of H){if(h.civ==TRIBE)continue;const x=Math.round(h.x),y=Math.round(h.y);
+ if(!walk(x,y)){const a=nearestWalkable(x,y,8);if(a){h.x=a[0];h.y=a[1];h.path=[];n++}}h.ubCd=0;if(pocket(h))n++;h.stk=0;h.pathCd=0}
+ log(n?"Freed "+n+" trapped people":"Nobody is trapped")}
+function goHome(){const hl=civHall(civSel);if(!hl)return;follow=null;cam.x=hl.x*TS-W/cam.z/2;cam.y=hl.y*TS-HH/cam.z/2;clampCam()}
+function people(){const rows=H.filter(h=>h.civ!=TRIBE).sort((a,b)=>a.civ-b.civ||a.name.localeCompare(b.name)).slice(0,400).map(h=>`<button class="pl" data-p="${h.id}">${h.name} · ${JN[h.job]} · ${civName(h.civ)}<br><small>${h.th||""}</small></button>`).join("");
+ $("mb").innerHTML=`<h3>People (${H.length})</h3><input type="text" id="pq" placeholder="Search name, job or kingdom"><div id="pls">${rows}</div><div class="g"><button data-m="close">Close</button></div>`;$("modal").style.display="flex"}
+$("mb").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const m=b.dataset.m,p=b.dataset.p;
+ if(m=="ac"){autoClear=!autoClear;menu();$("modal").style.display="flex"}else if(m=="people")people();else if(m=="unstick"){$("modal").style.display="none";freeAll()}
+ else if(p){const h=hid(+p);if(h){sel={t:"h",o:h};follow=h;cam.z=Math.max(cam.z,2);$("modal").style.display="none";openSheet()}}});
+$("mb").addEventListener("input",e=>{if(e.target.id=="pq"){const q=e.target.value.toLowerCase();document.querySelectorAll("#pls .pl").forEach(b=>b.hidden=!b.textContent.toLowerCase().includes(q))}});
+$("fHome").onclick=goHome;$("fPpl").onclick=people;$("fFix").onclick=freeAll;$("fUndo").onclick=undoDemo;
+addEventListener("keydown",e=>{if(/INPUT|TEXTAREA/.test((e.target&&e.target.tagName)||""))return;const k=e.key.toLowerCase();
+ if(k=="h")goHome();else if(k=="p")people();else if(k=="z")undoDemo();else if(k=="f")freeAll();
+ else if(k=="x"){tool="demo";cat="God";pend=null;buildBar();info()}
+ else if(k=="delete"&&sel&&sel.t=="b"){toPath(sel.o,1);sel=null;openSheet()}});
+const tip=document.createElement("div");tip.id="tip";document.body.appendChild(tip);
+cv.addEventListener("mousemove",e=>{if(ptr.m){tip.style.display="none";return}
+ const fx=(cam.x+e.clientX/cam.z)/TS,fy=(cam.y+e.clientY/cam.z)/TS,x=Math.floor(fx),y=Math.floor(fy);if(x<0||y<0||x>=N||y>=N){tip.style.display="none";return}
+ const h=nstH(fx,fy),o=ob[y*N+x];tip.textContent=h?h.name+" · "+JN[h.job]+" · "+(h.th||""):o?(DB[o.k]?DB[o.k][0]+(o.p<1?" (under construction)":""):LB[o.k]||o.k):LB[["grass","water","sand","forest","stone","dirt"][tl[y*N+x]]];
+ tip.style.left=Math.min(e.clientX+14,innerWidth-270)+"px";tip.style.top=(e.clientY+14)+"px";tip.style.display="block"});
+cv.addEventListener("mouseleave",()=>tip.style.display="none");
+{const c=document.createElement("canvas");c.width=c.height=16;const g=c.getContext("2d");g.fillStyle="#b99a64";g.fillRect(1,1,14,14);g.fillStyle="#8a6c3c";for(let i=0;i<8;i++)g.fillRect(2+(i*5)%12,2+(i*7)%12,2,2);g.strokeStyle="#e8543a";g.lineWidth=2;g.beginPath();g.moveTo(3,3);g.lineTo(13,13);g.moveTo(13,3);g.lineTo(3,13);g.stroke();iconCache.demo=c}
+if(window.ResizeObserver)new ResizeObserver(()=>rs()).observe($("top"));
 
 /* ---------- icons (16x16 pixel buttons) ---------- */
 function icon(k){const cached=iconCache[k];if(cached)return cached.cloneNode?cloneIcon(cached):cached;const c=document.createElement("canvas");c.width=c.height=16;cx=c.getContext("2d");
@@ -1557,7 +1621,7 @@ function worldSettings(){const r=nextWorldRules;
  </div><p><b>Current world:</b> ${rulesSummary(worldRules)}</p><p class="mu">Economy OFF removes construction/divine costs and hunger, but natural resource nodes can still be generated for scenery. Build rate controls both project starts and builder speed.</p>
  <div class="g"><button data-m="wsSave">Use on next reset</button><button data-m="wsGenerate" style="border-color:#e8543a;color:#e8543a">Generate now</button><button data-m="wsDefault">Restore defaults</button><button data-m="backMenu">Back</button></div>`;$("modal").style.display="flex"}
 function generateConfiguredWorld(r){r=normalizeWorldRules(r);if(!confirm(`Erase the saved world and generate ${rulesSummary(r)}?`))return false;try{localStorage.removeItem(KEY)}catch(_){}follow=null;newWorld(r.countries,r);try{localStorage.setItem(KEY,ser())}catch(_){}$("modal").style.display="none";log("⟲ A configured world dawns · next-world settings returned to defaults");return true}
-function menu(){$("mb").innerHTML=`<h3>Menu</h3><div class="g"><button data-m="save">Save now</button><button data-m="load">Load</button><button data-m="asave">Autosave: ${autosave?"ON":"OFF"}</button><button data-m="down">Download save</button><button data-m="up">Import file…</button><button data-m="dip">Diplomacy</button><button data-m="settings">World Settings</button><button data-m="oracle">Ask the Oracle</button><button data-m="restart" style="border-color:#e8543a;color:#e8543a">⟲ Restart World</button><button data-m="help">How to play</button><button data-m="close">Close</button></div><p class="mu">The world autosaves to this browser every 30s and when you leave the tab. <b>World Settings</b> configures the next reset only. Pending: ${rulesSummary(nextWorldRules)}.</p><input type="file" id="impf" accept=".json,.txt,application/json" hidden>`;
+function menu(){$("mb").innerHTML=`<h3>Menu</h3><div class="g"><button data-m="save">Save now</button><button data-m="load">Load</button><button data-m="asave">Autosave: ${autosave?"ON":"OFF"}</button><button data-m="down">Download save</button><button data-m="up">Import file…</button><button data-m="dip">Diplomacy</button><button data-m="settings">World Settings</button><button data-m="people">People</button><button data-m="unstick">Free everyone</button><button data-m="ac">Auto-clear: ${autoClear?"ON":"OFF"}</button><button data-m="oracle">Ask the Oracle</button><button data-m="restart" style="border-color:#e8543a;color:#e8543a">⟲ Restart World</button><button data-m="help">How to play</button><button data-m="close">Close</button></div><p class="mu">The world autosaves to this browser every 30s and when you leave the tab. <b>World Settings</b> configures the next reset only. Pending: ${rulesSummary(nextWorldRules)}.</p><input type="file" id="impf" accept=".json,.txt,application/json" hidden>`;
  $("modal").style.display="flex"}
 function help(){$("mb").innerHTML=`<h3>You are God</h3>
 <p><b>Drag</b> to pan · <b>pinch / wheel</b> to zoom · <b>tap</b> to select or place. Pick a tab at the bottom, choose a power, then tap the map. <b>Select</b> (God tab) inspects anyone.</p>
