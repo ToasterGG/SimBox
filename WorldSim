@@ -304,7 +304,7 @@ const LEAD=["King","Queen","Warlord","Archon","High Speaker"];
 
 /* ---------- state ---------- */
 let tl,ob,claim,B,H,A,FN,R,civs,gt,nid,wx,wt,auto,spd,tc,fp,fu,fd,lastDay,sel=null,pend=null,tool="Age I",cat="Age I",bolt=null,fl=0,mute=0,Lg=[],PRI=0,civSel=0,mmDirty=true,ev=null,V=[],follow=null,autosave=1,worldStarts=[];
-const cam={x:0,y:0,z:2};let autoClear=1,lastDemo=null;
+const cam={x:0,y:0,z:2};let autoClear=1,lastDemo=null;const SEEN=[];
 const rnd=(a,b)=>a+Math.floor(Math.random()*(b-a+1)),pk=a=>a[rnd(0,a.length-1)],cl=(v,a,b)=>Math.max(a,Math.min(b,v));
 const hour=()=>(gt%DAY)/DAY*24,dayN=()=>Math.floor(gt/DAY),seas=()=>Math.floor(dayN()/5)%4,lite=()=>cl(Math.cos((hour()-13)*Math.PI/12)+.35,0,1);
 const bid=id=>B.find(b=>b.id==id),hid=id=>H.find(h=>h.id==id),capH=o=>4+2*(o.lvl||1);
@@ -410,7 +410,7 @@ function worldStartLayout(n){const layouts={
  4:[[104,104],[408,104],[104,408],[408,408]],
  5:[[96,96],[416,96],[96,416],[416,416],[256,64]]};
  return layouts[Math.max(1,Math.min(5,n))].map(p=>p.slice())}
-function newWorld(civsWanted,rules){
+function newWorld(civsWanted,rules){SEEN.length=0;
   const chosen=Object.assign({},rules||{});if(civsWanted!=null)chosen.countries=civsWanted;worldRules=normalizeWorldRules(chosen);nextWorldRules=defaultWorldRules();
   const gen=LAND_GEN[worldRules.land],forestAt=FOREST_GEN[worldRules.forest],mountainAt=MOUNTAIN_GEN[worldRules.mountains],sd=Math.random()*1000|0;
   tl=new Uint8Array(N*N);ob=new Array(N*N).fill(null);claim=new Int8Array(N*N).fill(-1);B=[];H=[];A=[];FN=[];resGrid=new Map();chunks.clear();chunkDirtySet.clear();
@@ -657,7 +657,7 @@ function tilePlacementProblem(k,x,y){if(x<0||y<0||x>=N||y>=N)return"outside the 
 function canPlace1(k,x,y){return !tilePlacementProblem(k,x,y)}
 function placementProblem(k,x,y){const s=szOf(k);if(x<0||y<0||x+s>N||y+s>N)return"The full "+s+"×"+s+" footprint would leave the world";for(let dy=0;dy<s;dy++)for(let dx=0;dx<s;dx++){const why=tilePlacementProblem(k,x+dx,y+dy);if(why)return"Cannot place "+(LB[k]||k)+" there: "+why+(s>1?" (its "+s+"×"+s+" footprint must all be clear)":"")}return""}
 function canPlace(k,x,y){return !placementProblem(k,x,y)}
-function spotFree(civid,k,x,y){const s=szOf(k);if(x<2||y<2||x+s>N-2||y+s>N-2)return false;
+function spotFree(civid,k,x,y){const s=szOf(k);if(!visited(civid,x,y,s))return false;if(x<2||y<2||x+s>N-2||y+s>N-2)return false;
  for(let dy=0;dy<s;dy++)for(let dx=0;dx<s;dx++){const i=(y+dy)*N+x+dx;if(ob[i])return false;const t=tl[i];if(t==1||t==3||t==4)return false;if(claim[i]!=civid&&claim[i]!=-1)return false}
  return true}
 function prepareBuildSite(k,x,y){if(!DB[k]||k=="bridge")return;const s=szOf(k);for(let dy=0;dy<s;dy++)for(let dx=0;dx<s;dx++){const i=(y+dy)*N+x+dx;if(tl[i]==3)tileSet(i,0)}}
@@ -665,7 +665,7 @@ function moveLifeOffFootprint(o){const s=szOf(o.k),inside=e=>Math.floor(e.x)>=o.
  for(const h of H)if(inside(h)){const q=nearestWalkable(Math.round(h.x),Math.round(h.y),7);if(q){h.x=q[0];h.y=q[1];h.path=[];h.in=false;h.th="Making way for construction"}}
  for(const a of A)if(inside(a)){const q=nearestWalkable(Math.round(a.x),Math.round(a.y),7);if(q){a.x=a.tx=q[0];a.y=a.ty=q[1]}}}
 function place(k,x,y,civ){if(DB[k]){spendDiv(k);prepareBuildSite(k,x,y);const o=mk(k,x,y,0,civ==null?civSel:civ);moveLifeOffFootprint(o);claimSoon();snd(300,.08);return o}else{const o=mk(k,x,y,1,civ==null?-1:civ);claimSoon();return o}}
-function civPlace(civ,k,x,y){const cid=civ.id;if(DB[k]){const lack=takeCiv(cid,k);if(lack)return null;spendCiv(cid,k);prepareBuildSite(k,x,y)}const o=mk(k,x,y,!DB[k],cid);if(DB[k])moveLifeOffFootprint(o);claimSoon();return o}
+function civPlace(civ,k,x,y){const cid=civ.id;if(!visited(cid,x,y,szOf(k)))return null;if(DB[k]){const lack=takeCiv(cid,k);if(lack)return null;spendCiv(cid,k);prepareBuildSite(k,x,y)}const o=mk(k,x,y,!DB[k],cid);if(DB[k])moveLifeOffFootprint(o);claimSoon();return o}
 let claimQueued=0;function claimSoon(){claimQueued=10}
 function kill(o){const s=szOf(o.k);for(let dy=0;dy<s;dy++)for(let dx=0;dx<s;dx++){const j=(o.y+dy)*N+o.x+dx;if(ob[j]===o)ob[j]=null;chunkDirty(o.x+dx,o.y+dy)}if(RS[o.k])resDel(o.y*N+o.x);if(o.b){B=B.filter(b=>b!=o);o.res.forEach(i=>{const h=hid(i);if(h)h.home=null})}
  if(o.k=="hall"&&o.capital&&o.civ>=0&&civs[o.civ]){const heir=B.find(b=>b.k=="hall"&&b.civ==o.civ&&b.p>=1)||B.find(b=>b.k=="hall"&&b.civ==o.civ);
@@ -1081,7 +1081,7 @@ function cityWorks(hall,includeSites){const hs=cityHalls(hall.civ);return B.filt
 function plannedCityBeds(hall){let beds=0;for(const b of cityWorks(hall,true))if(isHouseK(b.k))beds+=bcap(b)*(b.p>=1?1:.75);return beds}
 function choosePlanHall(civ,preferred){if(preferred&&preferred.p>=1)return preferred;const hs=cityHalls(civ.id);if(!hs.length)return null;civ.planCursor=((civ.planCursor||0)+1)%hs.length;return hs[civ.planCursor]}
 function outpostSpot(civ,source){const hs=cityHalls(civ.id,true);for(let i=0;i<90;i++){const a=Math.random()*Math.PI*2,d=rnd(28,58),x=cl(Math.round(source.x+Math.cos(a)*d),2,N-4),y=cl(Math.round(source.y+Math.sin(a)*d),2,N-4);
-  if(hs.some(h=>Math.hypot(h.x-x,h.y-y)<23))continue;if(spotFree(civ.id,"hall",x,y))return{x,y}}return null}
+  if(hs.some(h=>Math.hypot(h.x-x,h.y-y)<23))continue;if(spotFree(civ.id,"hall",x,y))return{x,y}}scout(civ,source);return null}
 function repeatPool(c,age,atWarNow){const make=a=>AGE_BUILD[a].filter(k=>DB[k]&&k!="road"&&k!="bridge"&&k!="fence"&&k!="canal"&&k!="hall"&&(!BMETA[k]||BMETA[k].cat!="military"||atWarNow||Math.random()<.12)&&canCivAfford(c,k));
  let pool=make(age);if(!pool.length){pool=[];for(let a=0;a<=age;a++)pool.push(...make(a))}return pool}
 /* One call starts one project. It intentionally has no finished-building or per-city
@@ -1124,7 +1124,7 @@ function roadToward(civ,tx,ty,fromHall){ // cheap streets let dense building, no
  const hall=fromHall||nearestCityHall(civ.id,tx,ty)||civHall(civ.id);if(!hall)return;let x=hall.x,y=hall.y,guard=110;
  while(guard-->0&&(x!=tx||y!=ty)){
   if(Math.abs(tx-x)>=Math.abs(ty-y)){if(x<tx)x++;else if(x>tx)x--;else if(y<ty)y++;else if(y>ty)y--}else{if(y<ty)y++;else if(y>ty)y--;else if(x<tx)x++;else if(x>tx)x--}
-  const i=y*N+x,t=tl[i];if(ob[i])continue;
+  const i=y*N+x,t=tl[i];if(ob[i])continue;if(!visited(civ.id,x,y,1))return;
   if(t==1){if(!worldRules.economy||civ.R.w>=5){if(worldRules.economy)civ.R.w-=5;mk("bridge",x,y,1,civ.id)}else return}
   else if(t==0||t==5||t==2){if(!worldRules.economy||civ.R.s>=1){if(worldRules.economy)civ.R.s-=1;mk("road",x,y,1,civ.id)}else return}
   else return;
@@ -1198,7 +1198,7 @@ let rr=0;
 function tick(){PRI=0;
  // round-robin: think about half the humans each tick (halves pathfinding load)
  const step=Math.max(1,H.length>>1);for(let i=0;i<step;i++){const h=H[(rr+i)%H.length];if(h)ai(h)}rr=(rr+step)%Math.max(1,H.length);
- A.slice().forEach(a=>aai(a));if(tc%8==0)for(const h of H)watchStuck(h);
+ A.slice().forEach(a=>aai(a));for(const h of H)markSeen(h);if(tc%8==0)for(const h of H)watchStuck(h);
  // taverns warm the hearts of everyone nearby
  for(const b of B){if(b.k!="tavern"||b.p<1)continue;for(const h of H){if(h.civ==b.civ&&Math.abs(h.x-b.x)<4.5&&Math.abs(h.y-b.y)<4.5){h.jy=cl(h.jy+.35,0,100)}}}
  if(++tc%2==0&&worldRules.buildRate>0){for(let c=0;c<civs.length;c++){const base=GROWTH.plansPerWave+Math.floor(civPop(c)/10)+Math.min(3,Math.max(0,cityHalls(c).length-1)),tries=Math.ceil(base*worldRules.buildRate);for(let t2=0;t2<tries;t2++)planCiv(c)}} // repeated waves make new sites unmistakable within a day
@@ -1558,6 +1558,14 @@ cv.addEventListener("mouseleave",()=>tip.style.display="none");
 {const c=document.createElement("canvas");c.width=c.height=16;const g=c.getContext("2d");g.fillStyle="#b99a64";g.fillRect(1,1,14,14);g.fillStyle="#8a6c3c";for(let i=0;i<8;i++)g.fillRect(2+(i*5)%12,2+(i*7)%12,2,2);g.strokeStyle="#e8543a";g.lineWidth=2;g.beginPath();g.moveTo(3,3);g.lineTo(13,13);g.moveTo(13,3);g.lineTo(3,13);g.stroke();iconCache.demo=c}
 if(window.ResizeObserver)new ResizeObserver(()=>rs()).observe($("top"));
 
+/* ---------- fog of construction: a kingdom only builds where one of its people has walked on or beside (diagonals count) ---------- */
+function seenArr(c){let a=SEEN[c];if(!a){a=SEEN[c]=new Uint8Array(N*N);for(const b of B)if(b.civ==c&&b.p>=1){const s=szOf(b.k);for(let dy=-3;dy<s+3;dy++)for(let dx=-3;dx<s+3;dx++){const nx=b.x+dx,ny=b.y+dy;if(nx>=0&&ny>=0&&nx<N&&ny<N)a[ny*N+nx]=1}}}return a}
+function markSeen(h){if(h.civ<0)return;const a=seenArr(h.civ),x=Math.round(h.x),y=Math.round(h.y);for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const nx=x+dx,ny=y+dy;if(nx>=0&&ny>=0&&nx<N&&ny<N)a[ny*N+nx]=1}}
+function visited(c,x,y,s){if(c<0||x<0||y<0||x+s>N||y+s>N)return false;const a=seenArr(c);for(let dy=0;dy<s;dy++)for(let dx=0;dx<s;dx++)if(!a[(y+dy)*N+x+dx])return false;return true}
+function scout(civ,src){if((civ.scoutCd||0)>gt)return;civ.scoutCd=gt+60;
+ const cand=H.filter(h=>h.civ==civ.id&&h.age>=16&&h.age<50&&!h.path.length&&h.act!="sleep");if(!cand.length)return;const h=pk(cand);
+ for(let t=0;t<12;t++){const a=Math.random()*Math.PI*2,d=rnd(26,56),x=cl(Math.round(src.x+Math.cos(a)*d),2,N-4),y=cl(Math.round(src.y+Math.sin(a)*d),2,N-4);if(!walk(x,y))continue;
+  const p=findPath(Math.round(h.x),Math.round(h.y),x,y,6000);if(p&&p.length){h.path=p;h.act="walk";h.goal="idle";h.th="Scouting new land";h.pathCd=0;log("🧭 "+h.name+" sets out to scout new land");return}}}
 /* ---------- icons (16x16 pixel buttons) ---------- */
 function icon(k){const cached=iconCache[k];if(cached)return cached.cloneNode?cloneIcon(cached):cached;const c=document.createElement("canvas");c.width=c.height=16;cx=c.getContext("2d");
  if(k in TT){ox=oy=0;tileDraw(cx,0,0,0,0)}
@@ -1588,7 +1596,7 @@ function packO(o){return [o.k,o.x,o.y,o.lvl,o.civ,o.b?1:0,o.b?+o.p.toFixed(2):0,
 function ser(){return JSON.stringify({v:6,tl:rleEnc(tl),obs:Array.from(new Set(ob.filter(Boolean))).map(packO),Hs:H.map(packH),A,R,gt,nid,wx,wt,auto,fd,rules:worldRules,nextRules:nextWorldRules,starts:worldStarts,
  V:V.map(v=>[v.kind,v.civ,+v.x.toFixed(1),+v.y.toFixed(1),Math.round(v.hp)]),
  civ:civs.map(c=>({name:c.name,leader:c.leader,leaderName:c.leaderName,leaderId:c.leaderId,R:c.R,rel:c.rel,wars:c.wars,trades:c.trades,kills:c.kills,alive:c.alive,perso:c.perso,age:c.age||0,research:c.research||0,warWith:c.warWith||{},nextExpansion:c.nextExpansion,nextBirth:c.nextBirth,birthDay:c.birthDay,birthsToday:c.birthsToday||0,planCursor:c.planCursor||0,cities:c.cities||cityHalls(c.id,true).length})),civSel,ev:ev})}
-function des(s){const d=JSON.parse(s);worldRules=normalizeWorldRules(d.rules||{countries:(d.civ||[]).length||5});nextWorldRules=normalizeWorldRules(d.nextRules||defaultWorldRules());tl=rleDec(d.tl);ob=new Array(N*N).fill(null);B=[];
+function des(s){SEEN.length=0;const d=JSON.parse(s);worldRules=normalizeWorldRules(d.rules||{countries:(d.civ||[]).length||5});nextWorldRules=normalizeWorldRules(d.nextRules||defaultWorldRules());tl=rleDec(d.tl);ob=new Array(N*N).fill(null);B=[];
  let maxId=0;const seenObs=new Set();
  for(const a of d.obs){const oid=a[11]||++maxId;if(seenObs.has(oid))continue;seenObs.add(oid);const o={k:a[0],x:a[1],y:a[2],lvl:a[3]||1,civ:a[4]==null?-1:a[4],id:oid,city:a[12]||undefined,capital:!!a[13],era:a[14]||0};if(o.id>maxId)maxId=o.id;if(o.k=="hall"&&!o.city)o.city=genCityName();if(a[5]){o.b=1;o.p=a[6];o.res=a[7]||[];o.need=a[8]||1;o.dmg=a[9]||0;o._finished=o.p>=1?1:0;B.push(o)}else if(a[0]=="wheat"||a[0]=="sapling")o.grow=a[10]||0;
   const s2=szOf(o.k);for(let dy=0;dy<s2;dy++)for(let dx=0;dx<s2;dx++){if(o.x+dx>=N||o.y+dy>=N)continue;const j=(o.y+dy)*N+o.x+dx;if((dx==0&&dy==0)||!ob[j])ob[j]=o}}
